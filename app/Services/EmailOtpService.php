@@ -115,7 +115,11 @@ class EmailOtpService
 
         if (in_array($default, ['log', 'array'], true)) {
             $this->fail('Email sending is switched off (MAIL_MAILER is "'.$default.'", so nothing is really sent). '
-                .'Set MAIL_MAILER=smtp and your Gmail details in .env, then run php artisan config:clear.');
+                .'Set MAIL_MAILER to smtp or resend, then run php artisan config:clear.');
+        }
+
+        if ($default === 'resend' && trim((string) config('services.resend.key')) === '') {
+            $this->fail('Resend is not configured: set RESEND_API_KEY in the environment, then refresh the application configuration.');
         }
 
         $smtp = config('mail.mailers.smtp', []);
@@ -143,6 +147,10 @@ class EmailOtpService
         }
 
         $text = mb_strtolower($exception->getMessage());
+
+        if (config('mail.default') === 'resend') {
+            return 'We could not send the verification email. Check RESEND_API_KEY, the sender address, and Resend recipient restrictions or delivery logs. [Technical detail: '.Str::limit($exception->getMessage(), 300).']';
+        }
 
         $hint = match (true) {
             str_contains($text, 'application-specific password'), str_contains($text, '5.7.9'),
