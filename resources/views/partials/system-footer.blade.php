@@ -1,0 +1,10 @@
+<footer class="system-footer">
+  <p>&copy; 2026 Municipality of Victoria, Oriental Mindoro · Citizen Concern &amp; Ordinance Matching System</p>
+  <nav aria-label="Municipal information">
+    <a href="tel:0433984691">Municipal Hall: 043-398-4691</a>
+    <a href="{{ route('terms.show') }}" data-legal-dialog="terms-dialog">Terms of Use</a>
+    <a href="{{ route('privacy.show') }}" data-legal-dialog="privacy-dialog">Privacy Policy</a>
+    <span>FOI Manual</span>
+  </nav>
+</footer>
+@include('partials.legal-dialogs')

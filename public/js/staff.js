@@ -121,6 +121,16 @@
     });
 
     var bounds = [];
+    var recurringMarkers = [];
+    var heatLayer = null;
+    var heatAvailable = false;
+    var heatToggle = document.getElementById("toggleHeatmap");
+    var recurringToggle = document.getElementById("toggleRecurring");
+    var escapeHtml = function (value) {
+      return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char];
+      });
+    };
     var pin = function (item, color, title, detail, link, usePinIcon) {
       var lat = Number(item.latitude);
       var lng = Number(item.longitude);
@@ -136,13 +146,43 @@
             fillOpacity: 0.92
           }).addTo(map);
 
-      var popup = "<strong>" + title.replace(/[&<>"']/g, "") + "</strong>";
-      if (detail) popup += "<br>" + detail.replace(/[&<>"']/g, "");
-      if (link) popup += '<br><a href="' + link + '">View concern</a>';
+      var popup = "<strong>" + escapeHtml(title) + "</strong>";
+      if (detail) popup += "<br>" + escapeHtml(detail);
+      if (link) popup += '<br><a href="' + escapeHtml(link) + '">View concern</a>';
       marker.bindPopup(popup);
       marker.on("keypress", function (event) {
         if (event.originalEvent && (event.originalEvent.key === "Enter" || event.originalEvent.key === " ")) marker.openPopup();
       });
+      bounds.push([lat, lng]);
+    };
+    var recurringPin = function (report) {
+      var lat = Number(report.latitude);
+      var lng = Number(report.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      var marker = L.circleMarker([lat, lng], {
+        radius: 11,
+        color: "#991b1b",
+        fillColor: "#ef4444",
+        fillOpacity: 0.96,
+        weight: 3,
+        className: "recurring-issue-marker"
+      });
+      if (!recurringToggle || recurringToggle.checked) marker.addTo(map);
+
+      var popup = '<div class="recurring-popup"><span class="recurring-popup-badge">RECURRING ISSUE</span>';
+      popup += "<strong>" + escapeHtml(report.title || "Concern") + "</strong>";
+      if (report.detail) popup += "<p>" + escapeHtml(report.detail) + "</p>";
+      popup += "<p><b>" + escapeHtml(report.recurring_total || report.reports_count || 1) + " reports</b>";
+      popup += "<br>Recurring across <b>" + escapeHtml(report.recurring_span || 0) + " months</b></p>";
+      if (report.url) popup += '<a href="' + escapeHtml(report.url) + '">View concern</a>';
+      if (report.recurring_url) popup += '<br><a href="' + escapeHtml(report.recurring_url) + '">Analyze recurring issue</a>';
+      popup += "</div>";
+      marker.bindPopup(popup);
+      marker.on("keypress", function (event) {
+        if (event.originalEvent && (event.originalEvent.key === "Enter" || event.originalEvent.key === " ")) marker.openPopup();
+      });
+      recurringMarkers.push(marker);
       bounds.push([lat, lng]);
     };
 
@@ -151,19 +191,59 @@
       if (!response.ok) throw new Error("Map data unavailable");
       var data = await response.json();
       map.invalidateSize();
-      (data.reports || []).forEach(function (report) {
+      var reports = data.reports || [];
+      var heatPoints = reports.map(function (report) {
+        return [Number(report.latitude), Number(report.longitude), Number(report.heat_intensity)];
+      }).filter(function (point) {
+        return Number.isFinite(point[0]) && Number.isFinite(point[1]) && Number.isFinite(point[2]);
+      });
+
+      if (typeof L.heatLayer === "function") {
+        heatLayer = L.heatLayer(heatPoints, {
+          radius: 28,
+          blur: 20,
+          maxZoom: 15,
+          gradient: { 0.3: "#3b82f6", 0.6: "#f59e0b", 1.0: "#dc2626" }
+        });
+        heatAvailable = true;
+        if (!heatToggle || heatToggle.checked) heatLayer.addTo(map);
+      } else if (heatToggle) {
+        heatToggle.disabled = true;
+      }
+
+      reports.forEach(function (report) {
         var countText = report.reports_count > 1 ? report.reports_count + " reports" : "1 report";
-        pin(report, "#e0a02e", report.title || "Concern", report.detail + " • " + countText, report.url, true);
+        if (report.is_recurring === true) {
+          recurringPin(report);
+        } else {
+          pin(report, "#e0a02e", report.title || "Concern", (report.detail || "") + " • " + countText, report.url, true);
+        }
       });
       (data.cleanups || []).forEach(function (cleanup) {
         pin(cleanup, "#1f7a3d", cleanup.title || "Cleanup", cleanup.detail || "", cleanup.url || null);
       });
 
+      if (heatToggle) {
+        heatToggle.addEventListener("change", function () {
+          if (!heatLayer) return;
+          if (heatToggle.checked) map.addLayer(heatLayer);
+          else map.removeLayer(heatLayer);
+        });
+      }
+      if (recurringToggle) {
+        recurringToggle.addEventListener("change", function () {
+          recurringMarkers.forEach(function (marker) {
+            if (recurringToggle.checked) map.addLayer(marker);
+            else map.removeLayer(marker);
+          });
+        });
+      }
+
       if (bounds.length) {
-        map.fitBounds(bounds, { padding: [25, 25], maxZoom: 11 });
-        setStatus((data.reports || []).length
-          ? "Map loaded with " + (data.reports || []).length + " citizen-submitted concern marker(s)."
-          : "Map loaded. No citizen-submitted concerns with saved coordinates match these filters.", false);
+        map.fitBounds(bounds, { padding: [25, 25], maxZoom: 15 });
+        setStatus(reports.length
+          ? "Map loaded with " + reports.length + " citizen-submitted concern marker(s)." + (heatAvailable ? " Heatmap is on." : " Heatmap layer could not load.")
+          : "Map loaded. No citizen-submitted concerns with saved coordinates match these filters.", !heatAvailable && reports.length > 0);
       } else {
         map.setView([13.177, 121.278], 11);
         el.setAttribute("aria-label", "Interactive map of concern locations. No markers match the selected filters.");

@@ -26,6 +26,9 @@
   <div class="meta-row"><span>Submitted {{ $concern->submitted_at->format('j M Y, h:i A') }}</span><span>•</span>
     <span>{{ $concern->barangay }}{{ $concern->location ? ' • '.$concern->location : '' }}</span>
     @if($concern->assigned_to)<span>•</span><span>Assigned to {{ $concern->assigned_to }}</span>@endif</div>
+  @if($concern->user?->psn)
+    <div class="meta-row"><span>Citizen PSN {{ $concern->user->maskedPsn() }}</span></div>
+  @endif
   <div class="chips">@foreach($concern->categoryKeys() as $k)<span class="chip {{ $cats[$k]['cls'] }}">{{ $cats[$k]['label'] }}</span>@endforeach</div>
     @if($primaryReviewers)
       <div class="concern-primary-reviewers">

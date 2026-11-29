@@ -3,7 +3,7 @@
     $accountInitials = $accountNameParts->take(2)->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->implode('');
 @endphp
 <details class="account-menu-wrap">
-  <summary class="account-menu-btn" aria-label="Open account menu"><span></span><span></span><span></span></summary>
+  <summary class="account-menu-btn" aria-label="Open account menu" data-initials="{{ $accountInitials ?: 'U' }}"><span></span><span></span><span></span></summary>
   <div class="account-menu">
     <div class="account-menu-profile">
       <span class="account-avatar" aria-hidden="true">{{ $accountInitials ?: 'U' }}</span>

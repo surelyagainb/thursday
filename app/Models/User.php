@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\PsnFormatter;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use InvalidArgumentException;
 
 /** An account. Admins, SB members and citizens are all stored here, told apart by the role column. */
 class User extends Authenticatable
@@ -12,7 +14,7 @@ class User extends Authenticatable
     use SoftDeletes;
 
     protected $fillable = [
-        'name', 'first_name', 'last_name', 'username', 'employee_id',
+        'name', 'first_name', 'last_name', 'username', 'employee_id', 'psn',
         'email', 'mobile', 'password', 'must_change_password', 'is_victoria_masterlist', 'is_active', 'status',
         'password_changed_at', 'verified_at', 'terms_accepted_at', 'last_login_at', 'committees',
         'role',
@@ -34,6 +36,26 @@ class User extends Authenticatable
             'verification_sent_at' => 'datetime',
             'committees'            => 'array',
         ];
+    }
+
+    public function setPsnAttribute(?string $value): void
+    {
+        if ($value === null || trim($value) === '') {
+            $this->attributes['psn'] = null;
+            return;
+        }
+
+        $normalized = PsnFormatter::normalize($value);
+        if ($normalized === null) {
+            throw new InvalidArgumentException('A PSN must contain exactly 12 digits.');
+        }
+
+        $this->attributes['psn'] = $normalized;
+    }
+
+    public function maskedPsn(): ?string
+    {
+        return PsnFormatter::mask($this->psn);
     }
 
     public function isAdmin(): bool

@@ -249,3 +249,35 @@ html[data-theme="dark"] .chip.other{background:#342e55;color:#c4b8ff}
 .brand-sub{font-size:9.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);line-height:1.15}
 .site-header .brand-title{color:#fff}
 .site-header .brand-sub{color:#d7e2f4}
+
+@media (max-width: 767.98px) {
+  html,
+  body {
+    max-width:100vw;
+    overflow-x:hidden;
+  }
+  .site-header .inner{width:100%;min-width:0;flex-wrap:wrap;gap:12px;padding:12px 16px}
+  .brand{max-width:100%;overflow-wrap:anywhere}
+  .nav{width:100%;flex-wrap:wrap;gap:12px}
+  main{width:100%;min-width:0;padding:20px 16px}
+  .grid,
+  .two,
+  .lookup{grid-template-columns:minmax(0,1fr)}
+  .stats,
+  .steps,
+  .progress{grid-template-columns:minmax(0,1fr);gap:12px}
+  .filters{grid-template-columns:minmax(0,1fr)}
+  .filters input,
+  .filters select,
+  .filters .btn{width:100%;min-width:0}
+  .table-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table,
+  .table,
+  .dtable{display:block;width:100%;max-width:100%;overflow-x:auto;white-space:nowrap}
+  th,
+  td{white-space:nowrap}
+  .location-map,
+  .map,
+  .leaflet-container{height:360px}
+  footer{padding:20px 16px}
+}

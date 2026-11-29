@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Concern;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\Storage;
 
 class SystemHealthController extends Controller
 {
-    public function __invoke()
+    public function __invoke(Request $request)
     {
         $lastChecked = now();
         $storagePath = Storage::disk('local')->path('');
@@ -45,23 +46,66 @@ class SystemHealthController extends Controller
         $totalConcerns = null;
         $resolvedConcerns = null;
         $kpiMetricsAvailable = false;
+        $availableYears = [];
+        $selectedYear = null;
+        $requestedStatus = $request->query('user_status');
+        $selectedUserStatus = is_string($requestedStatus)
+            && in_array($requestedStatus, ['active', 'pending', 'declined', 'deactivated'], true)
+                ? $requestedStatus
+                : null;
 
         if ($dbStatus !== 'Disconnected') {
             try {
-                $totalUsers = User::count();
-                $newUsersThisMonth = User::whereBetween('created_at', [
+                $driver = DB::connection()->getDriverName();
+                $userYearExpression = $driver === 'sqlite'
+                    ? "CAST(strftime('%Y', created_at) AS INTEGER)"
+                    : 'YEAR(created_at)';
+                $concernYearExpression = $driver === 'sqlite'
+                    ? "CAST(strftime('%Y', submitted_at) AS INTEGER)"
+                    : 'YEAR(submitted_at)';
+                $availableYears = User::query()
+                    ->selectRaw($userYearExpression.' as year')
+                    ->distinct()
+                    ->pluck('year')
+                    ->merge(Concern::query()
+                        ->selectRaw($concernYearExpression.' as year')
+                        ->distinct()
+                        ->pluck('year'))
+                    ->filter()
+                    ->map(fn ($year) => (int) $year)
+                    ->unique()
+                    ->filter(fn ($year) => $year <= 2024)
+                    ->merge(range(2020, 2024))
+                    ->unique()
+                    ->sortDesc()
+                    ->values()
+                    ->all();
+
+                $requestedYear = filter_var($request->query('year'), FILTER_VALIDATE_INT);
+                if ($requestedYear !== false && in_array($requestedYear, $availableYears, true)) {
+                    $selectedYear = $requestedYear;
+                }
+
+                $userQuery = User::query()
+                    ->when($selectedYear !== null, fn ($query) => $query->whereYear('created_at', $selectedYear));
+                $this->applyAccountStatus($userQuery, $selectedUserStatus);
+                $totalUsers = (clone $userQuery)->count();
+                $newUsersThisMonth = (clone $userQuery)->whereBetween('created_at', [
                     $lastChecked->copy()->startOfMonth(),
                     $lastChecked,
                 ])->count();
-                $citizenCount = User::where('role', 'citizen')
+                $citizenCount = (clone $userQuery)->where('role', 'citizen')
                     ->where('is_victoria_masterlist', true)
                     ->count();
-                $sbMemberCount = User::where('role', 'sb_member')
-                    ->where('is_active', true)
-                    ->where('status', 'active')
-                    ->count();
-                $totalConcerns = Concern::count();
-                $resolvedConcerns = Concern::whereNotNull('resolved_at')->count();
+                $sbMemberQuery = (clone $userQuery)->where('role', 'sb_member');
+                if ($selectedUserStatus === null) {
+                    $sbMemberQuery->where('is_active', true)->where('status', 'active');
+                }
+                $sbMemberCount = $sbMemberQuery->count();
+                $concernQuery = Concern::query()
+                    ->when($selectedYear !== null, fn ($query) => $query->whereYear('submitted_at', $selectedYear));
+                $totalConcerns = (clone $concernQuery)->count();
+                $resolvedConcerns = (clone $concernQuery)->whereNotNull('resolved_at')->count();
                 $kpiMetricsAvailable = true;
             } catch (QueryException $exception) {
                 report($exception);
@@ -99,7 +143,24 @@ class SystemHealthController extends Controller
             'totalConcerns' => $totalConcerns,
             'resolvedConcerns' => $resolvedConcerns,
             'kpiMetricsAvailable' => $kpiMetricsAvailable,
+            'availableYears' => $availableYears,
+            'selectedYear' => $selectedYear,
+            'selectedUserStatus' => $selectedUserStatus,
         ]);
+    }
+
+    private function applyAccountStatus($query, ?string $status): void
+    {
+        match ($status) {
+            'active' => $query->where(fn ($where) => $where
+                ->where('status', 'active')
+                ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', true))),
+            'pending', 'declined' => $query->where('status', $status),
+            'deactivated' => $query->where(fn ($where) => $where
+                ->where('status', 'deactivated')
+                ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', false))),
+            default => null,
+        };
     }
 
     private function readLogMetrics(Carbon $checkedAt): array

@@ -14,10 +14,12 @@ use Illuminate\Http\JsonResponse;
 class DashboardController extends Controller
 {
     /** Marker-map data for the SB dashboard. It is separate from the dashboard HTML. */
-    public function mapData(Request $request): JsonResponse
+    public function mapData(Request $request, RecurringIssues $recurring): JsonResponse
     {
         $barangay = trim((string) $request->query('barangay', ''));
         $category = trim((string) $request->query('category', ''));
+        $recurringByKey = $recurring->find(6, $barangay ?: null, $category ?: null)
+            ->keyBy(fn ($issue) => $issue['barangay'].'|'.$issue['category']);
 
         $reports = Concern::whereNull('canonical_concern_id')
             ->whereNotNull('latitude')
@@ -26,18 +28,46 @@ class DashboardController extends Controller
             ->when($category !== '', fn ($query) => $query->whereJsonContains('categories', $category))
             ->latest('submitted_at')
             ->get(['id', 'reference', 'barangay', 'description', 'categories', 'latitude', 'longitude', 'reports_count', 'submitted_at'])
-            ->map(fn ($concern) => [
-                'id' => $concern->id,
-                'reference' => $concern->reference,
-                'barangay' => $concern->barangay,
-                'title' => 'Concern '.$concern->reference,
-                'detail' => \Illuminate\Support\Str::limit($concern->description, 140),
-                'latitude' => (float) $concern->latitude,
-                'longitude' => (float) $concern->longitude,
-                'reports_count' => (int) $concern->reports_count,
-                'submitted_at' => $concern->submitted_at->toIso8601String(),
-                'url' => route('staff.concerns.show', $concern),
-            ])->values();
+            ->map(function ($concern) use ($recurringByKey) {
+                $matchedCategory = null;
+                $matchedIssue = null;
+
+                foreach ($concern->categoryKeys() as $candidateCategory) {
+                    $issue = $recurringByKey->get($concern->barangay.'|'.$candidateCategory);
+                    if ($issue !== null) {
+                        $matchedCategory = $candidateCategory;
+                        $matchedIssue = $issue;
+                        break;
+                    }
+                }
+
+                $reportsCount = (int) $concern->reports_count;
+                $isRecurring = $matchedIssue !== null;
+
+                return [
+                    'id' => $concern->id,
+                    'reference' => $concern->reference,
+                    'barangay' => $concern->barangay,
+                    'title' => 'Concern '.$concern->reference,
+                    'detail' => \Illuminate\Support\Str::limit($concern->description, 140),
+                    'latitude' => (float) $concern->latitude,
+                    'longitude' => (float) $concern->longitude,
+                    'reports_count' => $reportsCount,
+                    'submitted_at' => $concern->submitted_at->toIso8601String(),
+                    'url' => route('staff.concerns.show', $concern),
+                    'is_recurring' => $isRecurring,
+                    'recurring_span' => $isRecurring ? (int) $matchedIssue['span'] : 0,
+                    'recurring_total' => $isRecurring ? (int) $matchedIssue['times'] : $reportsCount,
+                    'recurring_url' => $isRecurring
+                        ? route('staff.recurring', [
+                            'barangay' => $concern->barangay,
+                            'category' => $matchedCategory,
+                            'issue' => $matchedIssue['key'],
+                        ])
+                        : null,
+                    'heat_intensity' => min(1.0, (0.25 * $reportsCount) + ($isRecurring ? 0.4 : 0)),
+                ];
+            })->values();
 
         return response()->json([
             'reports' => $reports,
