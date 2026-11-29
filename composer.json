@@ -3,7 +3,7 @@
     "type": "project",
     "description": "Victoria backend: admin area",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4",
         "laravel/framework": "^13.0"
     },
     "autoload": {
