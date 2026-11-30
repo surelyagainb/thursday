@@ -4,7 +4,7 @@
 
     <h2>Information collected and why</h2>
     <ul>
-        <li><strong>Account details:</strong> your name, email address, and password credential are used to create and protect your account and provide registration and account services.</li>
+        <li><strong>Account details:</strong> your name, email address, password credential, and PhilSys Number (PSN) are used to create and protect your account, match citizen accounts against the municipal masterlist, and verify citizen activation and sign-in.</li>
         <li><strong>Email verification:</strong> a one-time password (OTP) is sent to your email address to verify it. Verification codes and related delivery/expiry information are recorded in the <code>email_otps</code> data store to validate the code and manage the verification process.</li>
         <li><strong>Concern reports:</strong> report details, selected barangay, attachments you provide, and optional location coordinates are used to assess and respond to sanitation concerns. Coordinates support location review and barangay concern mapping or heatmap displays.</li>
         <li><strong>Audit and activity logs:</strong> account and service events may be logged to protect the system, support accountability, investigate misuse, and maintain an official record of municipal actions.</li>

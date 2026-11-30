@@ -29,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'citizen'    => \App\Http\Middleware\EnsureCitizen::class,
             'sb'         => \App\Http\Middleware\EnsureSbMember::class,
         ]);
+        $middleware->appendToGroup('web', \App\Http\Middleware\PreventAuthenticatedPageCaching::class);
     })
     // Custom error handling would go here (none needed yet)
     ->withExceptions(function (Exceptions $exceptions) {

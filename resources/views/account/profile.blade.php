@@ -19,6 +19,9 @@
   <dl class="account-profile-details">
     <div><dt>Username</dt><dd>{{ $user->username ?: 'Not set' }}</dd></div>
     <div><dt>Email</dt><dd>{{ $user->email ?: 'Not set' }}</dd></div>
+    @if($user->role === 'citizen')
+      <div><dt>PhilSys Number (PSN)</dt><dd>{{ $user->psn ?: 'Not set' }}</dd></div>
+    @endif
     @if($user->mobile !== null && trim($user->mobile) !== '')
       <div><dt>Mobile</dt><dd>{{ $user->mobile }}</dd></div>
     @endif

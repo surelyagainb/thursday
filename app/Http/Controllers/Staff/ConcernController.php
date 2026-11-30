@@ -49,7 +49,7 @@ class ConcernController extends Controller
             $concern->log('Viewed by staff');
         }
 
-        $concern->load(['matches.ordinance', 'matchedOrdinance', 'logs.user']);
+        $concern->load(['user', 'matches.ordinance', 'matchedOrdinance', 'logs.user']);
         $candidates = $concern->matches->sortByDesc('score')->values();
 
         // No suggestions: show the page for manual linking

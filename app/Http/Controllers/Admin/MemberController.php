@@ -3,15 +3,19 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Committee;
 use App\Models\User;
 use App\Models\AuditLog;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use App\Support\PasswordPolicy;
+use App\Support\PsnFormatter;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Admin page for checking and removing accounts. */
 class MemberController extends Controller
@@ -20,8 +24,8 @@ class MemberController extends Controller
     {
         return response()->streamDownload(function () {
             $output = fopen('php://output', 'w');
-            fputcsv($output, ['name', 'email'], ',', '"', '');
-            fputcsv($output, ['Maria Santos', 'maria.santos@example.com'], ',', '"', '');
+            fputcsv($output, ['first_name', 'last_name', 'email', 'psn'], ',', '"', '');
+            fputcsv($output, ['Maria', 'Santos', 'maria.santos@example.com', '1234-5678-9012'], ',', '"', '');
             fclose($output);
         }, 'citizen-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
@@ -51,10 +55,10 @@ class MemberController extends Controller
                 return back()->withErrors(['citizen_import' => 'The CSV contains duplicate column names.']);
             }
 
-            $missingHeaders = array_diff(['name', 'email'], $headers);
+            $missingHeaders = array_diff(['first_name', 'last_name', 'email', 'psn'], $headers);
             if ($missingHeaders !== []) {
                 return back()->withErrors([
-                    'citizen_import' => 'The CSV must include these columns: name, email.',
+                    'citizen_import' => 'The CSV must include these columns: first_name, last_name, email, psn.',
                 ]);
             }
 
@@ -89,20 +93,32 @@ class MemberController extends Controller
 
         $prepared = [];
         $seenEmails = [];
+        $seenPsns = [];
         $seenUsernames = [];
 
         foreach ($rows as $item) {
             $row = $item['data'];
             $line = $item['line'];
             $email = strtolower(trim((string) ($row['email'] ?? '')));
-            $name = trim((string) ($row['name'] ?? ''));
+            $firstName = trim((string) ($row['first_name'] ?? ''));
+            $lastName = trim((string) ($row['last_name'] ?? ''));
+            $name = trim($firstName.' '.$lastName);
+            $psn = PsnFormatter::normalize((string) ($row['psn'] ?? ''));
             $username = '';
 
+            if ($psn === null) {
+                return back()->withErrors(['citizen_import' => "CSV row {$line}: PSN must contain exactly 12 digits."]);
+            }
+
             $validationData = [
+                'first_name' => $firstName,
+                'last_name' => $lastName,
                 'name' => $name,
                 'email' => $email,
             ];
             $validator = Validator::make($validationData, [
+                'first_name' => ['required', 'string', 'max:80'],
+                'last_name' => ['required', 'string', 'max:80'],
                 'name' => ['required', 'string', 'max:120'],
                 'email' => ['required', 'email', 'max:190'],
             ]);
@@ -117,19 +133,40 @@ class MemberController extends Controller
                 return back()->withErrors(['citizen_import' => "CSV row {$line}: the email address is already in use."]);
             }
 
-            $existingUser = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
-            if ($existingUser && $existingUser->role !== 'citizen') {
-                return back()->withErrors(['citizen_import' => "CSV row {$line}: the email belongs to a non-citizen account."]);
+            if (isset($seenPsns[$psn])) {
+                return back()->withErrors(['citizen_import' => "CSV row {$line}: the PSN is duplicated in this file."]);
             }
 
             $seenEmails[$email] = true;
-            if ($existingUser) {
+            $seenPsns[$psn] = true;
+
+            $existingPsnUser = User::withTrashed()->where('psn', $psn)->first();
+            if ($existingPsnUser && $existingPsnUser->role !== 'citizen') {
+                return back()->withErrors(['citizen_import' => "CSV row {$line}: the PSN belongs to a non-citizen account."]);
+            }
+            if ($existingPsnUser && $existingPsnUser->trashed()) {
+                return back()->withErrors(['citizen_import' => "CSV row {$line}: the PSN belongs to a deleted account and cannot be reused."]);
+            }
+
+            $existingEmailUser = User::withTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
+            if ($existingEmailUser && (! $existingPsnUser || $existingEmailUser->id !== $existingPsnUser->id)) {
+                $message = $existingEmailUser->role === 'citizen'
+                    ? 'the email address is already assigned to another citizen account.'
+                    : 'the email address belongs to a non-citizen account.';
+
+                return back()->withErrors(['citizen_import' => "CSV row {$line}: {$message}"]);
+            }
+
+            if ($existingPsnUser) {
                 $prepared[] = [
                     'line' => $line,
+                    'first_name' => $firstName,
+                    'last_name' => $lastName,
                     'name' => $name,
-                    'username' => $existingUser->username,
+                    'username' => $existingPsnUser->username,
                     'email' => $email,
-                    'existing_user_id' => $existingUser->id,
+                    'psn' => $psn,
+                    'existing_user_id' => $existingPsnUser->id,
                 ];
                 continue;
             }
@@ -142,115 +179,163 @@ class MemberController extends Controller
                 $suffix = 1;
 
                 while (isset($seenUsernames[strtolower($username)])
-                    || User::query()->whereRaw('LOWER(username) = ?', [strtolower($username)])->exists()) {
+                    || User::withTrashed()->whereRaw('LOWER(username) = ?', [strtolower($username)])->exists()) {
                     $suffixText = '_'.$suffix++;
                     $username = substr($base, 0, 60 - strlen($suffixText)).$suffixText;
                 }
             } elseif (isset($seenUsernames[strtolower($username)])
-                || User::query()->whereRaw('LOWER(username) = ?', [strtolower($username)])->exists()) {
+                || User::withTrashed()->whereRaw('LOWER(username) = ?', [strtolower($username)])->exists()) {
                 return back()->withErrors(['citizen_import' => "CSV row {$line}: the username is already in use."]);
             }
 
             $seenUsernames[strtolower($username)] = true;
             $prepared[] = [
                 'line' => $line,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
                 'name' => $name,
                 'username' => $username,
                 'email' => $email,
+                'psn' => $psn,
                 'existing_user_id' => null,
             ];
         }
 
-        $addedToMasterlist = 0;
-        foreach ($prepared as $citizen) {
-            if ($citizen['existing_user_id'] !== null) {
-                $existingUser = User::query()
-                    ->whereKey($citizen['existing_user_id'])
-                    ->where('role', 'citizen')
-                    ->first();
+        $addedToMasterlist = DB::transaction(function () use ($prepared) {
+            $added = 0;
 
-                if (! $existingUser) {
-                    return back()->withErrors([
-                        'citizen_import' => "CSV row {$citizen['line']}: the existing account changed during import. Please upload the CSV again.",
-                    ]);
+            foreach ($prepared as $citizen) {
+                if ($citizen['existing_user_id'] !== null) {
+                    $existingUser = User::query()
+                        ->whereKey($citizen['existing_user_id'])
+                        ->where('role', 'citizen')
+                        ->first();
+
+                    if (! $existingUser) {
+                        throw ValidationException::withMessages([
+                            'citizen_import' => "CSV row {$citizen['line']}: the existing account changed during import. Please upload the CSV again.",
+                        ]);
+                    }
+
+                    $wasOnMasterlist = $existingUser->is_victoria_masterlist;
+                    $existingUser->forceFill([
+                        'first_name' => $citizen['first_name'],
+                        'last_name' => $citizen['last_name'],
+                        'name' => $citizen['name'],
+                        'email' => $citizen['email'],
+                        'psn' => $citizen['psn'],
+                        'is_victoria_masterlist' => true,
+                    ])->save();
+
+                    AuditLogger::security(
+                        $wasOnMasterlist ? 'Citizen masterlist record updated' : 'Citizen added to Victoria masterlist',
+                        $existingUser->username
+                    );
+
+                    if (! $wasOnMasterlist) {
+                        $added++;
+                    }
+
+                    continue;
                 }
 
-                if (! $existingUser->is_victoria_masterlist) {
-                    $existingUser->forceFill(['is_victoria_masterlist' => true])->save();
-                    AuditLogger::security('Citizen added to Victoria masterlist', $existingUser->username);
-                    $addedToMasterlist++;
-                }
+                $user = new User([
+                    'name' => $citizen['name'],
+                    'first_name' => $citizen['first_name'],
+                    'last_name' => $citizen['last_name'],
+                    'username' => $citizen['username'],
+                    'email' => $citizen['email'],
+                    'psn' => $citizen['psn'],
+                    'password' => Str::random(64),
+                    'must_change_password' => true,
+                    'is_victoria_masterlist' => true,
+                    'is_active' => false,
+                    'status' => 'pending',
+                    'password_changed_at' => null,
+                    'role' => 'citizen',
+                ]);
+                $user->save();
 
-                continue;
+                AuditLogger::security('Citizen account imported', $citizen['username']);
+                $added++;
             }
 
-            $user = new User([
-                'name' => $citizen['name'],
-                'username' => $citizen['username'],
-                'email' => $citizen['email'],
-                'password' => Str::random(64),
-                'must_change_password' => true,
-                'is_victoria_masterlist' => true,
-                'is_active' => false,
-                'status' => 'pending',
-                'password_changed_at' => null,
-                'role' => 'citizen',
-            ]);
-            $user->save();
-
-            AuditLogger::security('Citizen account imported', $citizen['username']);
-            $addedToMasterlist++;
-        }
+            return $added;
+        });
 
         return back()->with('status', count($prepared).' citizen row(s) processed; '.$addedToMasterlist.' citizen account(s) newly added to Victoria masterlist. Newly created accounts must be activated by email before signing in.');
     }
 
     public function update(Request $request, User $member)
     {
+        if ($member->role === 'citizen') {
+            $rawPsn = (string) $request->input('psn', '');
+            $request->merge(['psn' => PsnFormatter::normalize($rawPsn) ?? $rawPsn]);
+        }
+
         $rules = [
             'name' => ['required','string','max:120'],
             'username' => ['required','string','alpha_dash','max:60','unique:users,username,'.$member->id],
             'email' => ['required','email','max:190','unique:users,email,'.$member->id],
             'mobile' => ['nullable','string','max:32','unique:users,mobile,'.$member->id],
         ];
-        $data = $request->validate($rules);
+        if ($member->role === 'citizen') {
+            $rules['psn'] = [
+                'required',
+                'string',
+                'regex:/^\d{4}-\d{4}-\d{4}$/',
+                Rule::unique('users', 'psn')->ignore($member->id),
+            ];
+        }
+        if ($member->isSbMember()) {
+            $rules['committee'] = ['nullable', 'string', Rule::exists('committees', 'key')];
+        }
+
+        $validator = Validator::make($request->all(), $rules);
+        if ($validator->fails()) {
+            return redirect()
+                ->route('admin.members.index', ['edit_member' => $member->id])
+                ->withErrors($validator, 'editMember')
+                ->withInput();
+        }
+        $data = $validator->validated();
         $member->forceFill([
             'name'=>$data['name'],'username'=>$data['username'],'email'=>$data['email'] ?? null,
             'mobile'=>$data['mobile'] ?? null,
+            ...($member->role === 'citizen' ? ['psn' => $data['psn']] : []),
         ])->save();
+        if ($member->isSbMember() && array_key_exists('committee', $data)) {
+            $this->assignCommittee($member, $data['committee'] ?: null);
+        }
         AuditLogger::security('Account edited',$member->username.' · '.$member->roleLabel());
 
         return back()->with('status','Account updated.');
     }
 
-    public function updateCommittee(Request $request, User $member)
+    private function assignCommittee(User $member, ?string $committee): void
     {
-        abort_unless($member->isSbMember(), 404);
-
-        $data = $request->validate([
-            'committee' => ['nullable', 'string', Rule::in(array_keys(config('admin.committees', [])))],
-        ]);
-        $committee = $data['committee'] ?? null;
-        $committees = $committee ? [$committee] : null;
         $previousCommittees = $member->committees ?? [];
-
-        $member->forceFill(['committees' => $committees])->save();
-
-        if ($previousCommittees !== ($committees ?? [])) {
-            $previousNames = array_map(
-                fn ($key) => config('admin.committees.'.$key.'.name', $key),
-                $previousCommittees
-            );
-            $committeeName = $committee
-                ? config('admin.committees.'.$committee.'.name', $committee)
-                : 'Unassigned';
-            AuditLogger::security(
-                'SB committee assignment updated',
-                $member->username.' · '.($previousNames ? implode(', ', $previousNames) : 'Unassigned').' → '.$committeeName
-            );
+        $committees = $committee ? [$committee] : [];
+        if ($previousCommittees === $committees) {
+            return;
         }
 
-        return back()->with('status', 'Committee assignment updated for '.$member->name.'.');
+        $committeeNames = Committee::query()
+            ->whereIn('key', $previousCommittees)
+            ->pluck('name', 'key');
+        $previousNames = array_map(
+            fn ($key) => $committeeNames[$key] ?? config('admin.committees.'.$key.'.name', $key),
+            $previousCommittees
+        );
+        $committeeName = $committee
+            ? Committee::query()->where('key', $committee)->value('name')
+            : 'Unassigned';
+
+        $member->forceFill(['committees' => $committee ? $committees : null])->save();
+        AuditLogger::security(
+            'SB committee assignment updated',
+            $member->username.' · '.($previousNames ? implode(', ', $previousNames) : 'Unassigned').' → '.$committeeName
+        );
     }
 
     public function toggle(Request $request, User $member)
@@ -334,14 +419,22 @@ class MemberController extends Controller
         $members = User::query()
             ->when($q !== '', fn ($query) => $query->where(function ($where) use ($q) {
                 $like = '%'.$q.'%';
-                $where->where('name','like',$like)->orWhere('username','like',$like)->orWhere('email','like',$like);
+                $where->where('name','like',$like)
+                    ->orWhere('username','like',$like)
+                    ->orWhere('email','like',$like)
+                    ->orWhere('psn','like',$like);
+
+                $psnDigits = PsnFormatter::digits($q);
+                if ($psnDigits !== '') {
+                    $where->orWhereRaw("REPLACE(psn, '-', '') LIKE ?", ['%'.$psnDigits.'%']);
+                }
             }))
             ->when($role && in_array($role,['citizen','sb_member','admin'],true), fn ($query) => $query->where('role',$role))
             ->when($status && in_array($status,['active','pending','declined','deactivated'],true), fn ($query) => $query->where('status',$status))
             ->orderByDesc('is_active')->orderBy('name')->get();
         return view('admin.members', [
             'members' => $members,
-            'sbMembers' => User::query()->where('role', 'sb_member')->orderBy('name')->get(),
+            'committees' => Committee::query()->orderBy('name')->get(),
             'filters' => ['q'=>$q,'role'=>$role,'status'=>$status],
             'activity' => AuditLog::latest()->limit(10)->get(),
         ]);

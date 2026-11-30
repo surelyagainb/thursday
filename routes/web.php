@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\OverviewController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\EnvironmentController;
 use App\Http\Controllers\Admin\BarangayController;
+use App\Http\Controllers\Admin\CommitteeController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
@@ -130,7 +131,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'auth.session', 'act
     Route::post('accounts/import', [MemberController::class, 'importCitizens'])->name('members.import');
     Route::delete('accounts/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('accounts/{member}', [MemberController::class, 'update'])->name('members.update');
-    Route::put('accounts/{member}/committee', [MemberController::class, 'updateCommittee'])->name('members.committee');
+    Route::post('committees', [CommitteeController::class, 'store'])->name('committees.store');
     Route::post('accounts/{member}/approve', [MemberController::class, 'approve'])->name('members.approve');
     Route::post('accounts/{member}/decline', [MemberController::class, 'decline'])->name('members.decline');
     Route::post('accounts/{member}/toggle', [MemberController::class, 'toggle'])->name('members.toggle');
@@ -150,4 +151,13 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'auth.session', 'act
     Route::put('barangays/{barangay}', [BarangayController::class, 'update'])->name('barangays.update');
     Route::post('barangays/{barangay}/toggle', [BarangayController::class, 'toggle'])->name('barangays.toggle');
     Route::delete('barangays/{barangay}', [BarangayController::class, 'destroy'])->name('barangays.destroy');
+
+
+Route::prefix('admin')->middleware(['auth', 'admin'])->group(function () {
+    Route::get('summary', [App\Http\Controllers\Admin\ReportController::class, 'summary'])
+        ->name('admin.summary');
+
+    Route::get('summary/csv', [App\Http\Controllers\Admin\ReportController::class, 'exportCsv'])
+        ->name('admin.summary.exportCsv');
+});
 });

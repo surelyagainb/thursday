@@ -43,19 +43,24 @@
       <dl class="ordinance-meta-list">
         <div><dt>Category</dt><dd><span class="chip {{ $cats[$ordinance->category]['cls'] ?? 'other' }}">{{ $cats[$ordinance->category]['label'] ?? $ordinance->category }}</span></dd></div>
         <div><dt>Status</dt><dd><span class="badge {{ $ordinance->statusClass() }}">{{ $ordinance->status }}</span></dd></div>
+      </dl>
+    </section>
+
+    <section class="ordinance-secondary-details">
+      <dl class="ordinance-meta-list">
         <div><dt>Fiscal year</dt><dd>{{ $ordinance->enacted_on?->format('Y') ?? 'Not recorded' }}</dd></div>
         <div><dt>Published by</dt><dd>{{ $ordinance->published_by ?: 'Not recorded' }}</dd></div>
       </dl>
     </section>
-
-    <section class="ordinance-summary">
-      <div class="ordinance-detail-label">Summary</div>
-      <p>{{ \Illuminate\Support\Str::limit($summary, 380) }}</p>
-      <a class="ordinance-download" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">
-        <span aria-hidden="true">↓</span> Open PDF
-      </a>
-    </section>
   </div>
+
+  <section class="ordinance-summary">
+    <div class="ordinance-detail-label">Summary</div>
+    <p>{{ \Illuminate\Support\Str::limit($summary, 380) }}</p>
+    <a class="ordinance-download" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">
+      <span aria-hidden="true">↓</span> Open PDF
+    </a>
+  </section>
 
   <section class="staff-ordinance-edit-panel" id="ordinanceEditPanel" @unless($editing) hidden @endunless aria-labelledby="editOrdinanceTitle">
     <div class="staff-ordinance-edit-heading">
@@ -144,21 +149,6 @@
     </form>
   </section>
 
-  <section class="ordinance-pdf-preview" aria-labelledby="ordinancePdfTitle">
-    <div class="ordinance-pdf-heading">
-      <h2 id="ordinancePdfTitle">Ordinance PDF</h2>
-      <a class="btn primary" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">Open PDF</a>
-      @unless($fileAvailable)
-        <span class="ordinance-preview-note">Preview generated from the saved ordinance text.</span>
-      @endunless
-    </div>
-    <iframe
-      class="ordinance-pdf-frame"
-      src="{{ route('ordinances.preview', $ordinance) }}#toolbar=0&navpanes=0&view=FitH"
-      title="PDF preview of {{ $ordinance->number }}"
-      loading="lazy"
-    ></iframe>
-  </section>
 </article>
 @endsection
 

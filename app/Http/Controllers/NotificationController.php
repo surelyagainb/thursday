@@ -3,14 +3,37 @@
 namespace App\Http\Controllers;
 
 use App\Models\Notification;
+use App\Services\AdminActionableNotifications;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, AdminActionableNotifications $adminNotifications)
     {
         $q = trim((string) $request->query('q'));
         $status = $request->query('status');
+
+        if ($request->user()->isAdmin()) {
+            $notifications = $adminNotifications->forAdmin($request->user())
+                ->filter(function (array $notification) use ($q, $status) {
+                    $matchesText = $q === ''
+                        || stripos($notification['title'], $q) !== false
+                        || stripos($notification['message'], $q) !== false;
+                    $matchesStatus = $status === 'unread'
+                        ? $notification['read_at'] === null
+                        : ($status === 'read' ? $notification['read_at'] !== null : true);
+
+                    return $matchesText && $matchesStatus;
+                })
+                ->values();
+
+            return view('partials.notifications', [
+                'notifications' => $notifications,
+                'filters' => ['q' => $q, 'status' => $status],
+                'actionableAdminNotifications' => true,
+            ]);
+        }
+
         $query = Notification::where('user_id', $request->user()->id)
             ->when($q !== '', fn ($where) => $where->where(function ($text) use ($q) {
                 $like='%'.$q.'%';
@@ -21,7 +44,11 @@ class NotificationController extends Controller
             ->latest();
         $notifications = $query->paginate(20);
 
-        return view('partials.notifications', ['notifications' => $notifications,'filters'=>['q'=>$q,'status'=>$status]]);
+        return view('partials.notifications', [
+            'notifications' => $notifications,
+            'filters' => ['q' => $q, 'status' => $status],
+            'actionableAdminNotifications' => false,
+        ]);
     }
 
     public function markRead(Request $request, Notification $notification)
