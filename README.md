@@ -26,7 +26,7 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Configure Gmail SMTP or Resend, and set `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Configure the Google Apps Script webhook and set `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -50,42 +50,23 @@ Every account that can sign in needs an email address. Mobile numbers remain opt
 
 Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can open. The seeded administrator uses that email address and needs it to receive login codes. The starter password is still `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
-To use Gmail, open `.env` and set the mail values below. Use a Google **App Password**, not your normal Gmail password. Turn on 2-Step Verification in the Google account first, then create the App Password at https://myaccount.google.com/apppasswords.
+To send all application emails through Google Apps Script, deploy your script as a web app and set the deployment URL and a shared secret in `.env`:
 
 ```env
-MAIL_MAILER=smtp
-MAIL_SCHEME=null
-MAIL_HOST=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=your-gmail@gmail.com
-MAIL_PASSWORD="abcd efgh ijkl mnop"
-MAIL_FROM_ADDRESS=your-gmail@gmail.com
-MAIL_FROM_NAME="Victoria Admin"
+GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
+GMAIL_WEBHOOK_SECRET=your-shared-secret
+GMAIL_WEBHOOK_TIMEOUT=20
 ```
 
-`MAIL_USERNAME` and `MAIL_FROM_ADDRESS` should be the Gmail account used by the system to send verification codes. Users can receive the code at their own email address; they do not need to use Gmail. Keep `.env` private and do not upload it to GitHub.
-
-### Use Resend instead of SMTP
-
-The app supports Resend's API transport. The Resend PHP SDK is installed with Composer, and `config/services.php` reads the `RESEND_API_KEY` environment variable. In Railway, set:
-
-```env
-MAIL_MAILER=resend
-RESEND_API_KEY=re_your_private_api_key
-MAIL_FROM_ADDRESS=onboarding@resend.dev
-MAIL_FROM_NAME="Municipality of Victoria"
-```
-
-Keep the API key private. Resend's test sender has recipient restrictions; to send to other people, verify a domain you control in Resend and use a sender address on that domain. Set the same values in Railway's Variables; do not upload your local `.env`.
+The webhook receives a JSON POST with `secret`, `to`, `subject`, `html`, and `fromName` fields. `fromName` comes from `APP_NAME`. Configure the Apps Script to verify the shared secret before sending. The same webhook is used for verification codes, password reset codes, temporary passwords, and the `mail:test` command. `MAIL_FROM_ADDRESS` is only used as the default recipient by `mail:test`; pass an explicit recipient to test another inbox. Keep the secret private and never upload `.env` to GitHub.
 
 **After every change to `.env`, run `php artisan config:clear`.** Laravel remembers the old values until you do.
 
 ### If the code does not arrive
 
-Run this in the terminal. It shows the settings Laravel is really using, warns about the common mistakes, and sends a test email with the exact error if it fails:
+Run this in the terminal. It shows whether the webhook configuration is present and sends a test email with the exact error if it fails:
 
 ```
-php artisan mail:test
 php artisan mail:test someone@example.com
 ```
 
@@ -93,13 +74,9 @@ While `APP_DEBUG=true`, the login and register pages also show what to fix. The 
 
 | What you see | What it means | Fix |
 |---|---|---|
-| "Email sending is switched off" | `MAIL_MAILER` is `log` or missing, so nothing is really sent | Set `MAIL_MAILER` to `smtp` or `resend`, then `php artisan config:clear` |
-| "Gmail is not set up yet" | `MAIL_USERNAME` / `MAIL_PASSWORD` are empty or still the examples | Fill them in with your Gmail and App Password |
-| "Gmail rejected the login" (535) | Wrong password. A normal Gmail password does not work | Create a Google App Password (needs 2-Step Verification). It has 16 characters |
-| Nothing happens or the page freezes | Port 587 is blocked or there is no internet | Check the connection, firewall and antivirus. Try `MAIL_PORT=465` with `MAIL_SCHEME=smtps` |
-| "could not verify the security certificate" | PHP on Windows has no certificate list | Set `openssl.cafile` in `php.ini`. For local testing only: `MAIL_VERIFY_PEER=false` |
+| Webhook configuration is missing | `GMAIL_WEBHOOK_URL` or `GMAIL_WEBHOOK_SECRET` is empty | Set both values in `.env`, then run `php artisan config:clear` |
+| The request fails | Apps Script did not accept the POST or returned an HTTP error | Confirm the deployment URL, POST handling, secret check, and Apps Script access permissions |
 | The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
-| `.env` error about whitespace | The App Password has spaces and no quotes | Put it in quotes: `MAIL_PASSWORD="abcd efgh ijkl mnop"` |
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 
