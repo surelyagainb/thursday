@@ -7,10 +7,6 @@ use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\EnvironmentController;
 use App\Http\Controllers\Admin\BarangayController;
 use App\Http\Controllers\Admin\CommitteeController;
-<<<<<<< HEAD
-use App\Http\Controllers\Admin\PasswordController;
-=======
->>>>>>> a901d03263da6434b62ec753f915d10d8f4b100b
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;

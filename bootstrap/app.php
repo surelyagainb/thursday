@@ -24,10 +24,6 @@ return Application::configure(basePath: dirname(__DIR__))
     // Short names for our middleware, used in routes/web.php (for example 'citizen' or 'permission:admin')
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
-<<<<<<< HEAD
-=======
-
->>>>>>> a901d03263da6434b62ec753f915d10d8f4b100b
         $middleware->alias([
             'permission' => \App\Http\Middleware\EnsurePermission::class,
             'active'     => \App\Http\Middleware\EnsureAccountActive::class,
