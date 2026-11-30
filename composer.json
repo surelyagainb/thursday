@@ -3,8 +3,9 @@
     "type": "project",
     "description": "Victoria backend: admin area",
     "require": {
-        "php": "^8.3",
-        "laravel/framework": "^13.0"
+        "php": "^8.4",
+        "laravel/framework": "^13.0",
+        "resend/resend-php": "^1.19"
     },
     "autoload": {
         "psr-4": {

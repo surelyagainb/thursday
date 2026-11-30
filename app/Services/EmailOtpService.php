@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\EmailOtp;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -15,6 +14,8 @@ class EmailOtpService
     private const CODE_MINUTES = 10;
     private const RESEND_SECONDS = 60;
     private const MAX_ATTEMPTS = 5;
+
+    public function __construct(private readonly GoogleScriptEmailSender $emailSender) {}
 
     /** Generate and email a new six-digit code. */
     public function send(string $email, string $purpose): void
@@ -60,16 +61,15 @@ class EmailOtpService
         ])->save();
 
         try {
-            Mail::send('emails.otp', [
+            $html = view('emails.otp', [
                 'code' => $code,
                 'minutes' => self::CODE_MINUTES,
                 'purpose' => $purpose,
-            ], function ($message) use ($email, $purpose) {
-                $subject = $purpose === 'password_reset'
-                    ? 'Your Victoria password reset code'
-                    : 'Your Victoria account verification code';
-                $message->to($email)->subject($subject);
-            });
+            ])->render();
+            $subject = $purpose === 'password_reset'
+                ? 'Your Victoria password reset code'
+                : 'Your Victoria account verification code';
+            $this->emailSender->send($email, $subject, $html);
         } catch (Throwable $exception) {
             $otp->delete();
             report($exception);
@@ -92,13 +92,16 @@ class EmailOtpService
         }
 
         try {
-            Mail::send('emails.temporary-password', [
+            $html = view('emails.temporary-password', [
                 'name' => $name,
                 'email' => $email,
                 'temporaryPassword' => $temporaryPassword,
-            ], function ($message) use ($email) {
-                $message->to($email)->subject('Your Victoria Citizen Account Temporary Sign-In Code');
-            });
+            ])->render();
+            $this->emailSender->send(
+                $email,
+                'Your Victoria Citizen Account Temporary Sign-In Code',
+                $html
+            );
         } catch (Throwable $exception) {
             report($exception);
             app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
@@ -142,29 +145,8 @@ class EmailOtpService
             return 'We could not send the verification email right now. Please try again later or contact the Municipal Hall.';
         }
 
-        $text = mb_strtolower($exception->getMessage());
-
-        $hint = match (true) {
-            str_contains($text, 'application-specific password'), str_contains($text, '5.7.9'),
-            str_contains($text, 'username and password not accepted'), str_contains($text, '535'),
-            str_contains($text, 'failed to authenticate')
-                => 'Gmail rejected the login. In .env, MAIL_PASSWORD must be a 16-character Google App Password (not your normal Gmail password), and MAIL_USERNAME must be the same Gmail account. 2-Step Verification has to be turned on to create an App Password.',
-            str_contains($text, '530'), str_contains($text, 'authentication required')
-                => 'Gmail needs a username and password. Fill in MAIL_USERNAME and MAIL_PASSWORD in .env.',
-            str_contains($text, 'certificate'), str_contains($text, 'stream_socket_enable_crypto'), str_contains($text, 'starttls')
-                => 'PHP could not verify the security certificate of Gmail (common on Windows). Set openssl.cafile in php.ini, or for local testing only add MAIL_VERIFY_PEER=false to .env.',
-            str_contains($text, 'connection could not be established'), str_contains($text, 'timed out'),
-            str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo'), str_contains($text, 'php_network')
-                => 'This computer could not reach smtp.gmail.com. Check the internet connection and that no firewall or antivirus blocks port 587. You can also try MAIL_PORT=465 with MAIL_SCHEME=smtps.',
-            str_contains($text, '5.4.5'), str_contains($text, 'daily user sending limit')
-                => 'This Gmail account reached its daily sending limit. Try again tomorrow or use another Gmail account.',
-            str_contains($text, 'does not comply with addressing'), str_contains($text, 'invalid address')
-                => 'The email address looks invalid. Please check it and try again.',
-            default
-                => 'Check the Gmail settings in .env, run php artisan config:clear, and run php artisan mail:test to see the exact problem.',
-        };
-
-        return 'We could not send the verification email. '.$hint.' [Technical detail: '.Str::limit($exception->getMessage(), 300).']';
+        return 'We could not send the verification email. Check GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET, and confirm the Apps Script web app accepts POST requests. [Technical detail: '
+            .Str::limit($exception->getMessage(), 300).']';
     }
 
     public function verify(string $email, string $purpose, string $code): bool

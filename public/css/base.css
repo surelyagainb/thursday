@@ -1079,9 +1079,14 @@ html[data-theme="dark"] .site-footer{background:var(--brand-navy-hover);color:#a
   }
   .role-brand {
     flex:1 1 auto;
+<<<<<<< HEAD
     max-width:calc(100% - 174px);
     min-width:0;
     margin-left:48px;
+=======
+    max-width:calc(100% - 126px);
+    min-width:0;
+>>>>>>> a901d03263da6434b62ec753f915d10d8f4b100b
     gap:8px;
   }
   .role-brand .brand-copy {
@@ -1106,6 +1111,7 @@ html[data-theme="dark"] .site-footer{background:var(--brand-navy-hover);color:#a
     flex:0 0 auto;
     min-height:0;
     align-items:center;
+<<<<<<< HEAD
     justify-content:flex-end;
     gap:5px;
     margin-left:auto;
@@ -1130,6 +1136,12 @@ html[data-theme="dark"] .site-footer{background:var(--brand-navy-hover);color:#a
     z-index:62;
     top:12px;
     left:12px;
+=======
+    gap:5px;
+    margin-right:4px;
+  }
+  button.role-menu-toggle {
+>>>>>>> a901d03263da6434b62ec753f915d10d8f4b100b
     display:inline-grid;
     width:36px;
     height:36px;
@@ -1137,7 +1149,10 @@ html[data-theme="dark"] .site-footer{background:var(--brand-navy-hover);color:#a
     min-height:36px;
     margin:0;
     padding:0;
+<<<<<<< HEAD
     order:1;
+=======
+>>>>>>> a901d03263da6434b62ec753f915d10d8f4b100b
   }
   .role-right-zone>.role-utility-bar {
     width:auto;
