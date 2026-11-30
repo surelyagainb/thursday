@@ -1,7 +1,19 @@
 @php
     $notificationUser = auth()->user();
-    $unreadNotifications = $notificationUser->notifications()->whereNull('read_at')->count();
-    $recentNotifications = $notificationUser->notifications()->latest()->limit(7)->get();
+    if ($notificationUser->isAdmin()) {
+        $recentNotifications = app(\App\Services\AdminActionableNotifications::class)->forAdmin($notificationUser);
+        $unreadNotifications = $recentNotifications->filter(fn ($notification) => $notification['read_at'] === null)->count();
+    } else {
+        $unreadNotifications = $notificationUser->notifications()->whereNull('read_at')->count();
+        $recentNotifications = $notificationUser->notifications()->latest()->limit(7)->get()->map(fn ($notification) => [
+            'title' => $notification->title,
+            'message' => $notification->message,
+            'created_at' => $notification->created_at,
+            'read_at' => $notification->read_at,
+            'link' => $notification->link,
+            'action_label' => $notification->link ? 'Open notification' : 'View full notification',
+        ]);
+    }
 @endphp
 <details class="notification-menu-wrap">
   <summary class="notification-bell" aria-label="Open notifications">
@@ -14,16 +26,16 @@
     <h2>Notifications</h2>
     <div class="notification-list">
       @forelse($recentNotifications as $notification)
-        <article class="notification-item {{ $notification->read_at ? '' : 'unread' }}">
+        <article class="notification-item {{ $notification['read_at'] ? '' : 'unread' }}">
           <div class="notification-item-copy">
-            <strong>{{ $notification->title }}</strong>
-            @if($notification->message)<p>{{ $notification->message }}</p>@endif
-            <time datetime="{{ $notification->created_at->toISOString() }}">{{ $notification->created_at->diffForHumans() }}</time>
+            <strong>{{ $notification['title'] }}</strong>
+            @if($notification['message'])<p>{{ $notification['message'] }}</p>@endif
+            <time datetime="{{ $notification['created_at']->toISOString() }}">{{ $notification['created_at']->diffForHumans() }}</time>
           </div>
-          <a href="{{ route('notifications.index') }}">View full notification</a>
+          <a href="{{ $notification['link'] ?: route('notifications.index') }}">{{ $notification['action_label'] }}</a>
         </article>
       @empty
-        <p class="notification-empty">No notifications yet.</p>
+        <p class="notification-empty">{{ $notificationUser->isAdmin() ? 'No actions or critical issues right now.' : 'No notifications yet.' }}</p>
       @endforelse
     </div>
     <a class="notification-see-all" href="{{ route('notifications.index') }}">See all</a>

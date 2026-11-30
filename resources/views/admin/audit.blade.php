@@ -46,9 +46,22 @@
             <tbody>
             @forelse($logs as $log)
                 <tr>
-                    <td data-label="Event"><div class="value-sm">{{ $log->event }}</div><div class="muted small">{{ $log->detail }}</div></td>
+                    <td data-label="Event"><div class="value-sm">{{ $log->event }}</div></td>
                     <td data-label="User">{{ $log->actor_name }}</td>
-                    <td data-label="Target">{{ $log->detail ?: '—' }}</td>
+                    <td data-label="Target">
+                        @if($log->event === 'SB committee assignment updated' && $log->detail)
+                            @php($committeeDetails = explode(' · ', $log->detail, 2))
+                            {{ $committeeDetails[0] }}
+                            @if(isset($committeeDetails[1]))
+                                <details name="audit-target-change" class="audit-target-change">
+                                    <summary><span>View change</span><span>Hide change</span></summary>
+                                    <span>{{ $committeeDetails[1] }}</span>
+                                </details>
+                            @endif
+                        @else
+                            {{ $log->detail ?: '—' }}
+                        @endif
+                    </td>
                     <td data-label="Time" data-sort="{{ $log->created_at->toIso8601String() }}" class="muted">{{ $log->when_label }}</td>
                 </tr>
             @empty

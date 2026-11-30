@@ -1,4 +1,4 @@
-{{-- Shared frame for every SB member (staff) page: horizontal header and page content. --}}
+{{-- Shared frame for every SB member (staff) page: sidebar navigation and page content. --}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,14 +42,20 @@
         @endforeach
       </nav>
       <div class="role-right-zone">
+        @include('partials.notification-menu')
+        @include('partials.account-menu', ['accountUser' => $u])
         <button class="menu-btn role-menu-toggle" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">☰</button>
-        <div class="topbar-actions">
-          @include('partials.notification-menu')
-          @include('partials.account-menu', ['accountUser' => $u])
-        </div>
       </div>
     </div>
   </header>
+
+  <div class="role-utility-bar">
+    <h1 class="role-page-title">@yield('title')</h1>
+    <div class="topbar-actions">
+      @include('partials.notification-menu')
+      @include('partials.account-menu', ['accountUser' => $u])
+    </div>
+  </div>
 
   <main class="page role-main" id="main-content">
     @if(session('status'))<div class="callout green flash" role="status">{{ session('status') }}</div>@endif
@@ -60,7 +66,7 @@
 
     @yield('content')
   </main>
-  @include('partials.site-footer', ['homeUrl' => route($u->homeRoute())])
+  @include('partials.system-footer')
 </div>
 
 @stack('modals')

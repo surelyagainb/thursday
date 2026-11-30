@@ -4,14 +4,13 @@
 @php $cats=config('concerns.categories'); @endphp
 <h1>Ordinances</h1>
 <p class="lead">Browse active, amended, and pending effectivity ordinances, their authors, and PDF files. These records are not legal advice.</p>
-<form class="card filters citizen-ordinance-filters" method="GET">
-  <input type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search ordinance number or title">
-  <select name="fiscal_year" aria-label="Fiscal year"><option value="">All fiscal years</option>@foreach($fiscalYears as $year)<option value="{{ $year }}" @selected($filters['fiscal_year'] === (string) $year)>{{ $year }}</option>@endforeach</select>
-  <select name="published_by" aria-label="SB member"><option value="">All SB members</option>@foreach($publishers as $name)<option value="{{ $name }}" @selected($filters['published_by'] === $name)>{{ $name }}</option>@endforeach</select>
-  <select name="category"><option value="">All categories</option>@foreach($cats as $key=>$cat)@if($cat['selectable'] ?? true)<option value="{{ $key }}" @selected($filters['category']===$key)>{{ $cat['label'] }}</option>@endif @endforeach</select>
-  <select name="status" aria-label="Status"><option value="">All statuses</option>@foreach(\App\Models\Ordinance::CITIZEN_STATUSES as $status)<option value="{{ $status }}" @selected($filters['status'] === $status)>{{ $status }}</option>@endforeach</select>
-  <button type="submit" class="btn primary">Filter</button>
-  <a href="{{ route('concerns.ordinances') }}" class="btn">Reset</a>
+<form class="card filters citizen-ordinance-filters ordinance-standard-filters" method="GET">
+  <div><label for="citizen-ordinance-search">Search</label><input id="citizen-ordinance-search" type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search ordinance number or title"></div>
+  <div><label for="citizen-ordinance-year">Fiscal year</label><select id="citizen-ordinance-year" name="fiscal_year"><option value="">All fiscal years</option>@foreach($fiscalYears as $year)<option value="{{ $year }}" @selected($filters['fiscal_year'] === (string) $year)>{{ $year }}</option>@endforeach</select></div>
+  <div><label for="citizen-ordinance-member">SB member</label><select id="citizen-ordinance-member" name="published_by"><option value="">All SB members</option>@foreach($publishers as $name)<option value="{{ $name }}" @selected($filters['published_by'] === $name)>{{ $name }}</option>@endforeach</select></div>
+  <div><label for="citizen-ordinance-category">Category</label><select id="citizen-ordinance-category" name="category"><option value="">All categories</option>@foreach($cats as $key=>$cat)@if($cat['selectable'] ?? true)<option value="{{ $key }}" @selected($filters['category']===$key)>{{ $cat['label'] }}</option>@endif @endforeach</select></div>
+  <div><label for="citizen-ordinance-status">Status</label><select id="citizen-ordinance-status" name="status"><option value="">All statuses</option>@foreach(\App\Models\Ordinance::CITIZEN_STATUSES as $status)<option value="{{ $status }}" @selected($filters['status'] === $status)>{{ $status }}</option>@endforeach</select></div>
+  <div class="btns"><button type="submit" class="btn primary">Filter</button><a href="{{ route('concerns.ordinances') }}" class="btn">Reset</a></div>
 </form>
 <section class="card citizen-ordinance-register">
   <div class="ordinance-register-heading">

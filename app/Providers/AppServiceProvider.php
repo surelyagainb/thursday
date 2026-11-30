@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use App\Models\ConcernCategory;
 use App\Models\Barangay;
 
@@ -16,6 +17,10 @@ class AppServiceProvider extends ServiceProvider
     /** Runs after everything is registered: app-wide setup (none yet). */
     public function boot(): void
     {
+        if ($this->app->environment('production')) {
+            URL::forceScheme('https');
+        }
+
         if (app()->runningInConsole() && ! env('DB_CONNECTION')) return;
         try {
             if (Schema::hasTable('concern_categories')) {

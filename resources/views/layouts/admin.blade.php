@@ -1,4 +1,4 @@
-{{-- Shared frame for every admin page: horizontal header menu and page content. --}}
+{{-- Shared frame for every admin page: sidebar navigation and page content. --}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,14 +42,20 @@
                 @endif
             </nav>
             <div class="role-right-zone">
+                @include('partials.notification-menu')
+                @include('partials.account-menu', ['accountUser' => $u])
                 <button class="mobile-menu-btn role-menu-toggle" id="adminMenuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="adminSidebar">☰</button>
-                <div class="topbar-actions">
-                    @include('partials.notification-menu')
-                    @include('partials.account-menu', ['accountUser' => $u])
-                </div>
             </div>
         </div>
     </header>
+
+    <div class="role-utility-bar admin-utility-bar">
+        <h1 class="role-page-title">@yield('heading')</h1>
+        <div class="topbar-actions">
+            @include('partials.notification-menu')
+            @include('partials.account-menu', ['accountUser' => $u])
+        </div>
+    </div>
 
     <main class="main role-main admin-main" id="main-content">
         <div class="card-head"><div class="crumbs">Workspace &nbsp;/&nbsp; @yield('heading')</div></div>
@@ -83,6 +89,9 @@
   if(event.key==="Escape"&&drawer.classList.contains("open"))close();
  });
 })();
+
 </script>
+
+
 </body>
 </html>

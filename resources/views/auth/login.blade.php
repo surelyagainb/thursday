@@ -4,17 +4,17 @@
 @section('content')
 @php
     $showCitizenOtp = session('citizen_otp_identity')
-        || old('otp_identity')
+        || old('email')
         || $errors->has('otp')
-        || $errors->has('otp_identity');
+        || $errors->has('email');
 @endphp
 
 @if($showCitizenOtp)
     <h1 class="split-heading">Activate your account</h1>
-    <p class="split-lead">Enter the 6-digit code sent to your email to activate your account and sign in.</p>
+    <p class="split-lead">Enter the 6-digit code sent to your registered citizen account email to activate your account and sign in.</p>
 @else
     <h1 class="split-heading">Sign in</h1>
-    <p class="split-lead">Enter your email address, username, or mobile number and password.</p>
+    <p class="split-lead">Enter your registered email address and password.</p>
 @endif
 
 @if(session('status'))
@@ -25,9 +25,9 @@
     <form method="POST" action="{{ route('login.citizen-otp') }}" novalidate data-server-validation>
         @csrf
         <div class="split-field">
-            <label for="otp_identity">Citizen account email</label>
-            <input id="otp_identity" type="email" name="otp_identity" value="{{ old('otp_identity', session('citizen_otp_identity', '')) }}" required autocomplete="email" placeholder="you@example.com">
-            @error('otp_identity')<div class="split-error">{{ $message }}</div>@enderror
+            <label for="email">Citizen account email *</label>
+            <input id="email" type="email" name="email" value="{{ old('email', session('citizen_otp_identity', '')) }}" required autocomplete="email" placeholder="you@example.com">
+            @error('email')<div class="split-error">{{ $message }}</div>@enderror
         </div>
         <div class="split-field">
             <label for="otp">6-digit activation code</label>
@@ -47,7 +47,7 @@
     @csrf
 
     <div class="split-field">
-        <label for="identity">Email address, username, or mobile</label>
+        <label for="identity">Email address *</label>
         <input id="identity" type="text" name="identity" value="{{ old('identity') }}" required autofocus autocomplete="username" placeholder="you@example.com">
         @error('identity')<div class="split-error">{{ $message }}</div>@enderror
     </div>
@@ -73,11 +73,20 @@
 </form>
 
 <div class="split-center-note" style="margin-top:20px">
-    Citizen accounts are provided by Municipal Hall from the Victoria masterlist.
+    Citizen accounts are provided by Municipal Hall from the Victoria masterlist. Citizens sign in with their registered email address.
     <a class="split-link" href="{{ route('citizen.activate') }}">Activate account</a><br>
     <span style="display:inline-block;margin-top:6px">
         Municipal Staff? <a class="split-link" href="{{ route('staff.register') }}">Register as Municipal Staff</a>
     </span>
 </div>
+@endif
+
+@if(session('logged_out'))
+<script>
+    window.history.pushState(null, '', window.location.href);
+    window.addEventListener('popstate', function () {
+        window.history.pushState(null, '', window.location.href);
+    });
+</script>
 @endif
 @endsection

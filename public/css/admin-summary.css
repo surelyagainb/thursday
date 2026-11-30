@@ -1,0 +1,123 @@
+/* public/css/admin-summary.css */
+
+/* ------------------------------------------------------------------ */
+/* 1. Screen – hide print‑only columns                                    */
+@media screen {
+    .print-only {
+        display: none !important;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Print / PDF layout                                                  */
+@media print {
+    @page {
+        size: landscape;
+        margin: 10mm;
+    }
+
+    /* Hide UI that isn’t needed in print */
+    .sidebar,
+    .topbar,
+    .utility-bar,
+    .toolbar,
+    .filters,
+    .action-buttons {
+        display: none !important;
+    }
+
+    .print-only {
+        display: table-cell !important;
+    }
+
+    body {
+        font-size: 8pt;
+    }
+
+    .summary-table {
+        table-layout: fixed;
+        width: 100%;
+        word-wrap: break-word;
+        border-collapse: collapse;
+    }
+
+    .summary-table th,
+    .summary-table td {
+        border: 1px solid #ddd;
+        padding: 4px 6px;
+        vertical-align: top;
+    }
+
+    .summary-table thead {
+        display: table-header-group;   /* repeat header on each printed page */
+    }
+
+    .summary-table tr {
+        break-inside: avoid;           /* avoid breaking rows across pages */
+    }
+
+    .pill,
+    .badge {
+        max-width: 100%;
+        white-space: normal;
+        font-size: 7pt;
+    }
+
+    .pill {
+        display: inline-block;
+        margin: 2px 0;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. General table styling (screen)                                      */
+.summary-wrapper {
+    padding: 1rem;
+}
+
+.toolbar {
+    margin-bottom: 1rem;
+    display: flex;
+    gap: .5rem;
+}
+
+.summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.summary-table th,
+.summary-table td {
+    border: 1px solid #e2e8f0;
+    padding: .4rem .6rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+/* Badges / pills */
+.badge {
+    display: inline-block;
+    padding: .2rem .4rem;
+    border-radius: .25rem;
+    font-weight: 600;
+    font-size: .8rem;
+    line-height: 1;
+}
+
+/* Example colour helpers – adjust to match existing palette */
+.badge.pending   { background:#fde68a; color:#92400e; }
+.badge.recurring { background:#c7d2fe; color:#3730a3; }
+.badge.matched   { background:#bbf7d0; color:#166534; }
+
+.pill {
+    background:#f3f4f6;
+    color:#111827;
+    border-radius: .2rem;
+    padding:.1rem .3rem;
+    margin-right:.3rem;
+    font-size:.75rem;
+}
+
+/* Date column – keep format tidy */
+.date-cell { white-space: nowrap; }

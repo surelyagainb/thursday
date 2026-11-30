@@ -23,12 +23,14 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     // Short names for our middleware, used in routes/web.php (for example 'citizen' or 'permission:admin')
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
         $middleware->alias([
             'permission' => \App\Http\Middleware\EnsurePermission::class,
             'active'     => \App\Http\Middleware\EnsureAccountActive::class,
             'citizen'    => \App\Http\Middleware\EnsureCitizen::class,
             'sb'         => \App\Http\Middleware\EnsureSbMember::class,
         ]);
+        $middleware->appendToGroup('web', \App\Http\Middleware\PreventAuthenticatedPageCaching::class);
     })
     // Custom error handling would go here (none needed yet)
     ->withExceptions(function (Exceptions $exceptions) {

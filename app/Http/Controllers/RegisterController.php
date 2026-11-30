@@ -7,6 +7,7 @@ use App\Services\AuditLogger;
 use App\Services\EmailOtpService;
 use Illuminate\Http\Request;
 use App\Support\PasswordPolicy;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** Provides citizen masterlist guidance and handles municipal staff registration. */
@@ -30,11 +31,21 @@ class RegisterController extends Controller
 
     public function sendCitizenActivationCode(Request $request, EmailOtpService $emailOtpService)
     {
+        $request->merge(['email' => strtolower(trim((string) $request->input('email', '')))]);
+
         $data = $request->validate([
-            'email' => ['required', 'email', 'max:190'],
+            'email' => [
+                'required',
+                'email',
+                'max:190',
+                Rule::exists('users', 'email')->where(fn ($query) => $query
+                    ->where('role', 'citizen')
+                    ->whereNull('deleted_at')),
+            ],
         ], [
             'email.required' => 'Please enter the email address linked to your citizen account.',
             'email.email' => 'Please enter a valid email address.',
+            'email.exists' => 'That email is not registered to a citizen account.',
         ]);
 
         $email = strtolower(trim($data['email']));

@@ -1,8 +1,8 @@
 /vendor
 /node_modules
-.env
-
-
+/.env
+/bootstrap/cache/*.php
+!/bootstrap/cache/.gitignore
 
 /storage/*.key
 /storage/logs/*

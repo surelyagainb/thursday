@@ -1,7 +1,7 @@
 @extends(auth()->user()->isAdmin() ? 'layouts.admin' : (auth()->user()->isSbMember() ? 'layouts.staff' : 'layouts.citizen'))
 @section('title', 'Notifications')
 @section('heading', 'Notifications')
-@section('lead', 'Account and concern updates.')
+@section('lead', auth()->user()->isAdmin() ? 'Actionable approvals and critical system issues.' : 'Account and concern updates.')
 @section('crumb', 'Notifications')
 @section('content')
 <section class="notification-page-card" aria-label="Notifications">
@@ -9,10 +9,12 @@
         @unless(auth()->user()->isAdmin())
             <h1 id="notifications-heading">Notifications</h1>
         @endunless
-        <form method="POST" action="{{ route('notifications.read-all') }}">
-            @csrf
-            <button type="submit" class="notification-page-button notification-page-button-secondary">Mark all as read</button>
-        </form>
+        @unless($actionableAdminNotifications)
+            <form method="POST" action="{{ route('notifications.read-all') }}">
+                @csrf
+                <button type="submit" class="notification-page-button notification-page-button-secondary">Mark all as read</button>
+            </form>
+        @endunless
     </header>
 
     <form class="notification-page-filters" method="GET" action="{{ route('notifications.index') }}">
@@ -26,6 +28,25 @@
     </form>
 
     <div class="notification-page-list">
+        @if($actionableAdminNotifications)
+            @forelse($notifications as $notification)
+                <article class="notification-page-item {{ $notification['read_at'] ? '' : 'is-unread' }}">
+                    <div class="notification-page-copy">
+                        <div class="notification-page-item-heading">
+                            <h2>{{ $notification['title'] }}</h2>
+                            <span class="notification-page-badge {{ $notification['read_at'] ? '' : 'is-unread' }}">{{ $notification['read_at'] ? 'Resolved' : 'Action needed' }}</span>
+                        </div>
+                        <p>{{ $notification['message'] }}</p>
+                        @if($notification['created_at'])
+                            <time datetime="{{ $notification['created_at']->toISOString() }}">{{ $notification['created_at']->diffForHumans() }}</time>
+                        @endif
+                    </div>
+                    <a class="notification-page-button notification-page-button-secondary" href="{{ $notification['link'] }}">{{ $notification['action_label'] }}</a>
+                </article>
+            @empty
+                <p class="notification-page-empty">No action is currently required.</p>
+            @endforelse
+        @else
         @forelse($notifications as $notification)
             <article class="notification-page-item {{ $notification->read_at ? '' : 'is-unread' }}">
                 <div class="notification-page-copy">
@@ -52,9 +73,10 @@
         @empty
             <p class="notification-page-empty">No notifications yet.</p>
         @endforelse
+        @endif
     </div>
 
-    @if($notifications->hasPages())
+    @if(! $actionableAdminNotifications && $notifications->hasPages())
         <div class="notification-page-pagination">{{ $notifications->links() }}</div>
     @endif
 </section>

@@ -21,7 +21,7 @@
   <div class="callout amber mb"><b>Demo data</b>Ordinances named "Demo Ordinance" are sample text for testing. They are not official records of the municipality.</div>
 @endif
 
-<form class="filters card" method="GET" action="{{ route('staff.ordinances.index') }}">
+<form class="filters card ordinance-standard-filters" method="GET" action="{{ route('staff.ordinances.index') }}">
   <div><label for="fq">Search</label><input type="search" id="fq" name="q" value="{{ $filters['q'] }}" placeholder="Number or title"></div>
   <div><label for="fy">Fiscal year</label>
     <select id="fy" name="fiscal_year"><option value="">All fiscal years</option>

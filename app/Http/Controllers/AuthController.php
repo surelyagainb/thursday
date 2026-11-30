@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use App\Support\PasswordPolicy;
+use Illuminate\Validation\Rule;
 
 /** Sign in and sign out for every role. */
 class AuthController extends Controller
@@ -24,14 +25,24 @@ class AuthController extends Controller
             'identity' => ['required', 'string', 'max:190'],
             'password' => ['required'],
         ], [
-            'identity.required' => 'Please enter your username, email address, or mobile number.',
+            'identity.required' => 'Citizens should enter their registered email. Municipal staff may use their username, email, or mobile number.',
             'password.required' => 'Please enter your password.',
         ]);
 
         $identity = trim($credentials['identity']);
-        $user = User::where('username', $identity)
-            ->orWhere('email', $identity)
-            ->orWhere('mobile', $identity)
+        $user = User::where(function ($query) use ($identity) {
+            $query->where(function ($citizenQuery) use ($identity) {
+                $citizenQuery->where('role', 'citizen')
+                    ->whereRaw('LOWER(email) = ?', [strtolower($identity)]);
+            })->orWhere(function ($staffQuery) use ($identity) {
+                $staffQuery->whereIn('role', ['sb_member', 'admin'])
+                    ->where(function ($identityQuery) use ($identity) {
+                        $identityQuery->where('username', $identity)
+                            ->orWhereRaw('LOWER(email) = ?', [strtolower($identity)])
+                            ->orWhere('mobile', $identity);
+                    });
+            });
+        })
             ->first();
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
@@ -86,19 +97,28 @@ class AuthController extends Controller
     {
         $request->merge([
             'otp' => preg_replace('/\D+/', '', (string) $request->input('otp', '')),
+            'email' => strtolower(trim((string) $request->input('email', ''))),
         ]);
 
         $data = $request->validate([
-            'otp_identity' => ['required', 'email', 'max:190'],
+            'email' => [
+                'required',
+                'email',
+                'max:190',
+                Rule::exists('users', 'email')->where(fn ($query) => $query
+                    ->where('role', 'citizen')
+                    ->whereNull('deleted_at')),
+            ],
             'otp' => ['required', 'digits:6'],
         ], [
-            'otp_identity.required' => 'Please enter the email address linked to your citizen account.',
-            'otp_identity.email' => 'Please enter a valid email address.',
+            'email.required' => 'Please enter the email address linked to your citizen account.',
+            'email.email' => 'Please enter a valid email address.',
+            'email.exists' => 'That email is not registered to a citizen account.',
             'otp.required' => 'Please enter the 6-digit activation code.',
             'otp.digits' => 'The activation code must be 6 digits.',
         ]);
 
-        $email = strtolower(trim($data['otp_identity']));
+        $email = $data['email'];
         $user = User::query()
             ->whereRaw('LOWER(email) = ?', [$email])
             ->where('role', 'citizen')
@@ -109,7 +129,7 @@ class AuthController extends Controller
 
         if (! $user || ! $emailOtpService->verify($user->email, 'citizen_activation', $data['otp'])) {
             return back()
-                ->withInput(['otp_identity' => $email])
+                ->withInput(['email' => $email])
                 ->withErrors([
                     'otp' => 'The activation code is incorrect or expired. Please request a new code.',
                 ]);
@@ -191,7 +211,7 @@ class AuthController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('login');
+        return redirect()->route('login')->with('logged_out', true);
     }
 
     private function redirectToOwnArea(Request $request, User $user)

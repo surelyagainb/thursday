@@ -18,11 +18,11 @@
 
 {{-- Stat cards --}}
 <div class="stats">
-  <a class="stat dark {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index') }}" title="Open all concerns assigned to you"><span>Total concerns</span><b>{{ number_format($total) }}</b><span>{{ $barangay ?: 'All barangays' }}</span></a>
-  <a class="stat {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index',['status'=>'Reviewed']) }}" title="Concerns that have an ordinance match"><span>Matched</span><b>{{ number_format($matched) }}</b><span>{{ $total ? round($matched / $total * 100) : 0 }}% of total</span></a>
-  <a class="stat {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index',['status'=>'Needs review']) }}" title="Concerns that still need a staff decision"><span>Pending</span><b>{{ number_format($pending) }}</b><span>Need staff attention</span></a>
-  <a class="stat" href="{{ route('staff.recurring') }}" title="Issues reported repeatedly across months"><span>Recurring issues</span><b>{{ $recurring }}</b><span>{{ $barangay ?: 'Municipality-wide' }}</span></a>
-  <a class="stat" href="{{ route('staff.ordinances.index') }}" title="Ordinances currently flagged or under review"><span>Ordinances flagged</span><b>{{ $flagged }}</b><span>For review</span></a>
+  <a class="stat dark {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index') }}" title="Open all concerns assigned to you"><span>Total concerns</span><b>{{ number_format($total) }}</b></a>
+  <a class="stat {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index',['status'=>'Reviewed']) }}" title="Concerns that have an ordinance match"><span>Matched</span><b>{{ number_format($matched) }}</b></a>
+  <a class="stat {{ $category?'':'active-kpi' }}" href="{{ route('staff.concerns.index',['status'=>'Needs review']) }}" title="Concerns that still need a staff decision"><span>Pending</span><b>{{ number_format($pending) }}</b></a>
+  <a class="stat" href="{{ route('staff.recurring') }}" title="Issues reported repeatedly across months"><span>Recurring issues</span><b>{{ $recurring }}</b></a>
+  <a class="stat" href="{{ route('staff.ordinances.index') }}" title="Ordinances currently flagged or under review"><span>Ordinances flagged</span><b>{{ $flagged }}</b></a>
 </div>
 
 {{-- Filters (the page reloads with the chosen values) --}}
@@ -51,6 +51,17 @@
   <h2>Citizen-submitted concerns</h2>
   <p class="muted small">Markers show submitted concerns with saved coordinates. Barangay and category filters apply; the date range does not. Drag, zoom or select a marker to see details.</p>
   <div class="heat-wrap">
+    <div class="map-tools">
+      <div class="map-toggles" aria-label="Map layers">
+        <label><input id="toggleHeatmap" type="checkbox" checked> Show heatmap</label>
+        <label><input id="toggleRecurring" type="checkbox" checked> Show recurring issue markers</label>
+      </div>
+      <div class="map-legend" aria-label="Map legend">
+        <div class="map-legend-row"><span class="heatmap-gradient" aria-hidden="true"></span><span><b>Heatmap intensity</b> · Low → High concentration of reports</span></div>
+        <div class="map-legend-row"><span class="map-marker-swatch recurring" aria-hidden="true"></span><span><b>Recurring issue</b> · Reported across multiple months</span></div>
+        <div class="map-legend-row"><span class="map-marker-swatch standard" aria-hidden="true"></span><span><b>Standard concern</b> · Blue / amber marker</span></div>
+      </div>
+    </div>
     <p class="muted small" id="mapStatus" role="status" aria-live="polite">Loading map markers...</p>
     <div class="map" id="overview-map" role="region" aria-label="Interactive map of concern locations" aria-live="polite"></div>
     <button class="btn" id="mapRetry" type="button" hidden>Retry map</button>
@@ -87,6 +98,7 @@
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script>
 const LABELS = @json($labels);
 const SERIES = @json($chart);

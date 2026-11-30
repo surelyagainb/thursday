@@ -19,8 +19,13 @@ class BarangayController extends Controller
             ->when($status === 'active', fn ($query) => $query->where('is_active',true))
             ->when($status === 'inactive', fn ($query) => $query->where('is_active',false))
             ->orderBy('name')->paginate(10)->withQueryString();
+        $barangayStats = Barangay::query()
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active')
+            ->selectRaw('COALESCE(SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END), 0) AS inactive')
+            ->first();
 
-        return view('admin.barangays', compact('barangays','q','status'));
+        return view('admin.barangays', compact('barangays','q','status','barangayStats'));
     }
 
     public function store(Request $request)

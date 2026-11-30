@@ -1,14 +1,65 @@
 (function(){
   const region=document.createElement("div");
   region.className="toast-region";
-  region.setAttribute("aria-live","polite");
-  region.setAttribute("aria-atomic","true");
   document.body.appendChild(region);
+  const announcer=document.createElement("div");
+  announcer.className="visually-hidden";
+  announcer.setAttribute("aria-live","polite");
+  announcer.setAttribute("aria-atomic","true");
+  document.body.appendChild(announcer);
+
+  const utilityBar=document.querySelector(".role-utility-bar");
+  const actionZone=document.querySelector(".role-right-zone");
+  let utilityHomeMarker=null;
+  if(utilityBar){
+    utilityHomeMarker=document.createComment("role utility placement");
+    utilityBar.parentNode.insertBefore(utilityHomeMarker,utilityBar);
+  }
+  const headerActionsViewport=window.matchMedia("(max-width: 1023.98px)");
+  const placeUtilityBar=()=>{
+    if(!utilityBar)return;
+    if(headerActionsViewport.matches&&actionZone){
+      if(utilityBar.parentNode!==actionZone)actionZone.append(utilityBar);
+    }else if(utilityHomeMarker?.parentNode&&utilityBar.parentNode!==utilityHomeMarker.parentNode){
+      utilityHomeMarker.parentNode.insertBefore(utilityBar,utilityHomeMarker.nextSibling);
+    }
+  };
+  placeUtilityBar();
+  if(headerActionsViewport.addEventListener)headerActionsViewport.addEventListener("change",placeUtilityBar);
+  else headerActionsViewport.addListener(placeUtilityBar);
+  window.addEventListener("resize",placeUtilityBar);
+
+  const utilityTitle=document.querySelector(".role-page-title");
+  const mainTitle=document.querySelector("#main-content h1");
+  if(utilityTitle&&mainTitle){
+    const normalizeTitle=value=>value.replace(/\s+/g," ").trim().toLocaleLowerCase();
+    if(normalizeTitle(utilityTitle.textContent)===normalizeTitle(mainTitle.textContent)){
+      mainTitle.classList.add("role-page-title-in-utility");
+    }
+  }
+
+  const menuButton=document.querySelector(".role-menu-toggle");
+  const drawer=menuButton&&document.getElementById(menuButton.getAttribute("aria-controls"));
+  const topbar=menuButton&&menuButton.closest(".role-topbar");
+  if(menuButton&&drawer&&topbar){
+    const mobileViewport=window.matchMedia("(max-width: 767.98px)");
+    const syncDrawer=()=>topbar.classList.toggle("mobile-drawer-open",mobileViewport.matches&&drawer.classList.contains("open"));
+    new MutationObserver(syncDrawer).observe(drawer,{attributes:true,attributeFilter:["class"]});
+    syncDrawer();
+    window.addEventListener("resize",syncDrawer);
+    document.addEventListener("click",event=>{
+      if(!mobileViewport.matches||!drawer.classList.contains("open"))return;
+      if(drawer.contains(event.target)||menuButton.contains(event.target)||event.target.closest(".role-right-zone"))return;
+      drawer.classList.remove("open");
+      menuButton.setAttribute("aria-expanded","false");
+      menuButton.focus();
+    });
+  }
 
   window.UI={
     announce(message){
-      region.textContent="";
-      window.setTimeout(()=>{region.textContent=message;},10);
+      announcer.textContent="";
+      window.setTimeout(()=>{announcer.textContent=message;},10);
     },
     toast(message,type="success"){
       const item=document.createElement("div");
@@ -111,22 +162,30 @@
       button.setAttribute("aria-expanded","false");
     }
   };
+  const closePopupMenus=(except=null)=>{
+    if(!except?.matches(".notification-menu-wrap"))closeNotifications();
+    if(!except?.matches(".account-menu-wrap"))closeAccountMenus();
+    document.querySelectorAll(".row-actions[open]").forEach(menu=>{
+      if(menu!==except)menu.open=false;
+    });
+  };
 
   document.addEventListener("toggle",event=>{
     const menu=event.target;
     if(!(menu instanceof HTMLElement)||!menu.open)return;
-    if(menu.matches(".notification-menu-wrap"))closeAccountMenus();
-    if(menu.matches(".account-menu-wrap"))closeNotifications();
+    if(menu.matches(".notification-menu-wrap, .account-menu-wrap, .row-actions"))closePopupMenus(menu);
   },true);
 
   document.addEventListener("click",event=>{
-    if(event.target.closest(".notification-menu-wrap"))closeAccountMenus();
-    if(event.target.closest(".account-menu-wrap, #citizenAccountBtn, #citizenAccountMenu"))closeNotifications();
+    const popup=event.target.closest(".notification-menu-wrap, .account-menu-wrap, .row-actions");
+    if(popup)closePopupMenus(popup);
+    else if(event.target.closest("#citizenAccountBtn, #citizenAccountMenu"))closePopupMenus();
 
     const open=event.target.closest("[data-open]");
     if(open){
       const panel=document.getElementById(open.dataset.open);
       if(panel){
+        closePopupMenus();
         if(typeof panel.showModal==="function"){panel.showModal();}
         else panel.classList.add("open");
       }

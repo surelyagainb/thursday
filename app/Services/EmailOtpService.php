@@ -32,7 +32,12 @@ class EmailOtpService
             ]);
         }
 
-        $this->assertMailIsSetUp();
+        try {
+            $this->assertMailIsSetUp();
+        } catch (ValidationException $exception) {
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+            throw $exception;
+        }
 
         $otp = EmailOtp::firstOrNew([
             'email' => $email,
@@ -68,15 +73,23 @@ class EmailOtpService
         } catch (Throwable $exception) {
             $otp->delete();
             report($exception);
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
 
             throw ValidationException::withMessages(['otp' => self::explain($exception)]);
         }
+
+        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
     }
 
     /** Send a newly created citizen temporary password by email. */
     public function sendTemporaryPassword(string $email, string $name, string $temporaryPassword): void
     {
-        $this->assertMailIsSetUp();
+        try {
+            $this->assertMailIsSetUp();
+        } catch (ValidationException $exception) {
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+            throw $exception;
+        }
 
         try {
             Mail::send('emails.temporary-password', [
@@ -88,9 +101,12 @@ class EmailOtpService
             });
         } catch (Throwable $exception) {
             report($exception);
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
 
             throw ValidationException::withMessages(['email' => self::explain($exception)]);
         }
+
+        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
     }
 
     private function assertMailIsSetUp(): void

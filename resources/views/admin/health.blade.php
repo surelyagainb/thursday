@@ -3,6 +3,7 @@
 @section('heading','Dashboard')
 @section('lead','')
 @section('content')
+@php($periodSuffix = $selectedPeriod !== null ? ' in '.strtolower($timeRanges[$selectedPeriod]) : '')
 <div class="card-head health-toolbar">
   <div class="health-live-status">
     <span class="health-live-indicator" aria-hidden="true"></span>
@@ -18,7 +19,11 @@
     <div class="kpi-value">{{ $kpiMetricsAvailable ? number_format($totalUsers) : '—' }}</div>
     <h2 class="kpi-label">Total Users</h2>
     @if($kpiMetricsAvailable)
-      <p class="kpi-detail">+{{ number_format($newUsersThisMonth) }} this month</p>
+      @if($selectedPeriod !== null || $selectedUserStatus !== null)
+        <p class="kpi-detail">{{ $selectedUserStatus ? ucfirst($selectedUserStatus).' accounts' : 'Accounts' }}{{ $periodSuffix }}</p>
+      @else
+        <p class="kpi-detail">+{{ number_format($newUsersThisMonth) }} this month</p>
+      @endif
     @else
       <p class="kpi-detail">Count unavailable</p>
     @endif
@@ -26,19 +31,43 @@
   <a class="card kpi-card" href="{{ route('admin.members.index', ['role' => 'citizen']) }}">
     <div class="kpi-value">{{ $kpiMetricsAvailable ? number_format($citizenCount) : '—' }}</div>
     <h2 class="kpi-label">Victoria masterlist</h2>
-    <p class="kpi-detail">Authorized citizen accounts</p>
+    <p class="kpi-detail">{{ $selectedUserStatus ? ucfirst($selectedUserStatus).' masterlist accounts' : 'Authorized citizen accounts' }}{{ $periodSuffix }}</p>
   </a>
   <a class="card kpi-card" href="{{ route('admin.members.index', ['role' => 'sb_member']) }}">
     <div class="kpi-value">{{ $kpiMetricsAvailable ? number_format($sbMemberCount) : '—' }}</div>
     <h2 class="kpi-label">SB Members</h2>
-    <p class="kpi-detail">Active council</p>
+    <p class="kpi-detail">{{ $selectedUserStatus ? ucfirst($selectedUserStatus).' SB accounts' : 'Active council' }}{{ $periodSuffix }}</p>
   </a>
   <a class="card kpi-card" href="{{ route('staff.concerns.index') }}">
     <div class="kpi-value">{{ $kpiMetricsAvailable ? number_format($totalConcerns) : '—' }}</div>
     <h2 class="kpi-label">Total Concerns</h2>
-    <p class="kpi-detail">{{ $kpiMetricsAvailable ? number_format($resolvedConcerns).' resolved' : 'Count unavailable' }}</p>
+    <p class="kpi-detail">{{ $kpiMetricsAvailable ? number_format($resolvedConcerns).' resolved'.$periodSuffix : 'Count unavailable' }}</p>
   </a>
 </div>
+<form class="health-kpi-filters" method="GET" action="{{ route('admin.dashboard') }}">
+  <label for="kpi-period">
+    Time period
+    <select id="kpi-period" name="period">
+      <option value="">All time</option>
+      @foreach($timeRanges as $value => $label)
+        <option value="{{ $value }}" @selected($selectedPeriod === $value)>{{ $label }}</option>
+      @endforeach
+    </select>
+  </label>
+  <label for="kpi-user-status">
+    Account status
+    <select id="kpi-user-status" name="user_status">
+      <option value="">All statuses</option>
+      @foreach(['active' => 'Active', 'pending' => 'Pending', 'declined' => 'Declined', 'deactivated' => 'Deactivated'] as $status => $label)
+        <option value="{{ $status }}" @selected($selectedUserStatus === $status)>{{ $label }}</option>
+      @endforeach
+    </select>
+  </label>
+  <div style="display:flex;align-items:center;gap:8px;margin-left:auto;">
+    <button type="submit" class="btn primary">Apply filters</button>
+    <a class="btn" href="{{ route('admin.dashboard') }}">Reset</a>
+  </div>
+</form>
 <div class="grid-2 health-grid">
   <section class="card">
     <div class="health-card-heading">

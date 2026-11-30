@@ -3,6 +3,20 @@
 @section('heading','Barangay')
 @section('lead','Maintain citizen and staff barangay records.')
 @section('content')
+<section class="kpi-grid barangay-kpi-grid" aria-label="Barangay summary">
+  <article class="card kpi-card">
+    <p class="kpi-value">{{ number_format((int) $barangayStats->total) }}</p>
+    <p class="kpi-label">Total barangays</p>
+  </article>
+  <article class="card kpi-card">
+    <p class="kpi-value">{{ number_format((int) $barangayStats->active) }}</p>
+    <p class="kpi-label">Active barangays</p>
+  </article>
+  <article class="card kpi-card">
+    <p class="kpi-value">{{ number_format((int) $barangayStats->inactive) }}</p>
+    <p class="kpi-label">Inactive barangays</p>
+  </article>
+</section>
 <form class="card barangay-filters" method="GET">
   <input type="search" name="q" value="{{ $q }}" placeholder="Search barangay name" aria-label="Search barangays">
   <select name="status"><option value="">All statuses</option><option value="active" @selected($status==='active')>Active</option><option value="inactive" @selected($status==='inactive')>Inactive</option></select>

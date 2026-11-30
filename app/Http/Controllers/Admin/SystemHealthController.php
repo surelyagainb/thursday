@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Concern;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -12,19 +13,31 @@ use Illuminate\Support\Facades\Storage;
 
 class SystemHealthController extends Controller
 {
-    public function __invoke()
+    public function __invoke(Request $request)
     {
         $lastChecked = now();
-        $storagePath = Storage::disk('local')->path('');
-        $totalStorage = disk_total_space($storagePath);
-        $freeStorage = disk_free_space($storagePath);
-        if ($totalStorage === false || $freeStorage === false || $totalStorage <= 0) {
-            throw new \RuntimeException('Unable to read storage capacity for the application filesystem.');
-        }
+        $totalStorage = 0;
+        $freeStorage = 0;
+        $usedStorage = 0;
+        $storagePercent = 0;
+        $storageStatus = 'Unavailable';
 
-        $usedStorage = max(0, $totalStorage - $freeStorage);
-        $storagePercent = min(100, max(0, $usedStorage / $totalStorage * 100));
-        $storageStatus = $storagePercent >= 90 ? 'Critical' : ($storagePercent >= 80 ? 'Warning' : 'Healthy');
+        try {
+            $storagePath = Storage::disk('local')->path('');
+            $diskTotal = @disk_total_space($storagePath);
+            $diskFree = @disk_free_space($storagePath);
+
+            if (is_numeric($diskTotal) && is_numeric($diskFree) && $diskTotal > 0) {
+                $totalStorage = (float) $diskTotal;
+                $freeStorage = max(0, (float) $diskFree);
+                $usedStorage = max(0, $totalStorage - $freeStorage);
+                $storagePercent = min(100, max(0, $usedStorage / $totalStorage * 100));
+                $storageStatus = $storagePercent >= 90 ? 'Critical'
+                    : ($storagePercent >= 80 ? 'Warning' : 'Healthy');
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
 
         $responseStart = hrtime(true);
         try {
@@ -46,22 +59,54 @@ class SystemHealthController extends Controller
         $resolvedConcerns = null;
         $kpiMetricsAvailable = false;
 
+        $timeRanges = [
+            '1d' => 'Last 24 hours',
+            '7d' => 'Last 7 days',
+            '30d' => 'Last 30 days',
+            '1y' => 'Last 1 year',
+        ];
+        $requestedPeriod = $request->query('period');
+        $selectedPeriod = is_string($requestedPeriod) && array_key_exists($requestedPeriod, $timeRanges)
+            ? $requestedPeriod
+            : null;
+
+        $requestedStatus = $request->query('user_status');
+        $selectedUserStatus = is_string($requestedStatus)
+            && in_array($requestedStatus, ['active', 'pending', 'declined', 'deactivated'], true)
+                ? $requestedStatus
+                : null;
+
+        $cutoff = match ($selectedPeriod) {
+            '1d' => $lastChecked->copy()->subDay(),
+            '7d' => $lastChecked->copy()->subDays(7),
+            '30d' => $lastChecked->copy()->subDays(30),
+            '1y' => $lastChecked->copy()->subYear(),
+            default => null,
+        };
+
         if ($dbStatus !== 'Disconnected') {
             try {
-                $totalUsers = User::count();
-                $newUsersThisMonth = User::whereBetween('created_at', [
+                $userQuery = User::query()
+                    ->when($cutoff !== null, fn ($query) => $query->where('created_at', '>=', $cutoff));
+                $this->applyAccountStatus($userQuery, $selectedUserStatus);
+                $totalUsers = (clone $userQuery)->count();
+                $newUsersThisMonth = (clone $userQuery)->whereBetween('created_at', [
                     $lastChecked->copy()->startOfMonth(),
                     $lastChecked,
                 ])->count();
-                $citizenCount = User::where('role', 'citizen')
+                $citizenCount = (clone $userQuery)->where('role', 'citizen')
                     ->where('is_victoria_masterlist', true)
                     ->count();
-                $sbMemberCount = User::where('role', 'sb_member')
-                    ->where('is_active', true)
-                    ->where('status', 'active')
-                    ->count();
-                $totalConcerns = Concern::count();
-                $resolvedConcerns = Concern::whereNotNull('resolved_at')->count();
+                $sbMemberQuery = (clone $userQuery)->where('role', 'sb_member');
+                if ($selectedUserStatus === null) {
+                    $sbMemberQuery->where('is_active', true)->where('status', 'active');
+                }
+                $sbMemberCount = $sbMemberQuery->count();
+
+                $concernQuery = Concern::query()
+                    ->when($cutoff !== null, fn ($query) => $query->where('submitted_at', '>=', $cutoff));
+                $totalConcerns = (clone $concernQuery)->count();
+                $resolvedConcerns = (clone $concernQuery)->whereNotNull('resolved_at')->count();
                 $kpiMetricsAvailable = true;
             } catch (QueryException $exception) {
                 report($exception);
@@ -99,57 +144,81 @@ class SystemHealthController extends Controller
             'totalConcerns' => $totalConcerns,
             'resolvedConcerns' => $resolvedConcerns,
             'kpiMetricsAvailable' => $kpiMetricsAvailable,
+            'timeRanges' => $timeRanges,
+            'selectedPeriod' => $selectedPeriod,
+            'selectedUserStatus' => $selectedUserStatus,
         ]);
+    }
+
+    private function applyAccountStatus($query, ?string $status): void
+    {
+        match ($status) {
+            'active' => $query->where(fn ($where) => $where
+                ->where('status', 'active')
+                ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', true))),
+            'pending', 'declined' => $query->where('status', $status),
+            'deactivated' => $query->where(fn ($where) => $where
+                ->where('status', 'deactivated')
+                ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', false))),
+            default => null,
+        };
     }
 
     private function readLogMetrics(Carbon $checkedAt): array
     {
-        $logPaths = glob(storage_path('logs/*.log')) ?: [];
-        $readablePaths = array_values(array_filter($logPaths, fn ($path) => is_file($path) && is_readable($path)));
         $errors24h = 0;
         $errors7d = 0;
         $dayAgo = $checkedAt->copy()->subDay();
         $weekAgo = $checkedAt->copy()->subDays(7);
         $failedReads = 0;
 
-        foreach ($readablePaths as $path) {
-            try {
-                foreach ($this->readLinesFromEnd($path) as $line) {
-                    if (! preg_match('/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+[^ ]+\.(EMERGENCY|ALERT|CRITICAL|ERROR):/', $line, $matches)) {
-                        continue;
-                    }
+        try {
+            $logPaths = glob(storage_path('logs/*.log')) ?: [];
+            $readablePaths = array_values(array_filter($logPaths, fn ($path) => is_file($path) && is_readable($path)));
 
-                    try {
-                        $loggedAt = Carbon::createFromFormat('Y-m-d H:i:s', $matches[1], config('app.timezone'));
-                    } catch (\InvalidArgumentException) {
-                        continue;
-                    }
-                    if ($loggedAt === false) {
-                        continue;
-                    }
-                    if ($loggedAt->lt($weekAgo)) {
-                        break;
-                    }
-                    if ($loggedAt->gt($checkedAt)) {
-                        continue;
-                    }
+            foreach ($readablePaths as $path) {
+                try {
+                    foreach ($this->readLinesFromEnd($path) as $line) {
+                        if (! preg_match('/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]\s+[^ ]+\.(EMERGENCY|ALERT|CRITICAL|ERROR):/', $line, $matches)) {
+                            continue;
+                        }
 
-                    $errors7d++;
-                    if ($loggedAt->gte($dayAgo)) {
-                        $errors24h++;
+                        try {
+                            $loggedAt = Carbon::createFromFormat('Y-m-d H:i:s', $matches[1], config('app.timezone'));
+                        } catch (\InvalidArgumentException) {
+                            continue;
+                        }
+                        if ($loggedAt === false) {
+                            continue;
+                        }
+                        if ($loggedAt->lt($weekAgo)) {
+                            break;
+                        }
+                        if ($loggedAt->gt($checkedAt)) {
+                            continue;
+                        }
+
+                        $errors7d++;
+                        if ($loggedAt->gte($dayAgo)) {
+                            $errors24h++;
+                        }
                     }
+                } catch (\Throwable $exception) {
+                    $failedReads++;
+                    report($exception);
                 }
-            } catch (\RuntimeException) {
-                $failedReads++;
             }
-        }
 
-        if (count($readablePaths) === 0) {
-            $logStatus = count($logPaths) > 0 ? 'Unavailable' : 'No log files found';
-        } elseif ($failedReads > 0 || count($readablePaths) < count($logPaths)) {
-            $logStatus = 'Partial';
-        } else {
-            $logStatus = 'Available';
+            if (count($readablePaths) === 0) {
+                $logStatus = count($logPaths) > 0 ? 'Unavailable' : 'No log files found';
+            } elseif ($failedReads > 0 || count($readablePaths) < count($logPaths)) {
+                $logStatus = 'Partial';
+            } else {
+                $logStatus = 'Available';
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+            $logStatus = 'Unavailable';
         }
 
         return [
