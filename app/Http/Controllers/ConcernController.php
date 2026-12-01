@@ -54,6 +54,46 @@ class ConcernController extends Controller
     {
         $draft = session(self::DRAFT, []);
 
+        if ($request->hasFile('photo')) {
+            $file = $request->file('photo');
+            $request->validate([
+                'photo' => ['file', 'mimes:jpg,jpeg,png', 'max:5120'],
+            ], [
+                'photo.mimes' => 'Please upload a JPG or PNG photo.',
+                'photo.max' => 'Photo must be 5 MB or smaller.',
+                'photo.uploaded' => 'The photo could not be uploaded. It must be 5 MB or smaller.',
+            ]);
+
+            $originalName = $file->getClientOriginalName();
+            if (preg_match('/\.[^\/.]+\.[^\/.]+$/i', $originalName)) {
+                return back()->withInput()->withErrors(['photo' => 'Blocked: double file extensions are not allowed.']);
+            }
+            $handle = fopen($file->getRealPath(), 'rb');
+            $signature = $handle ? fread($handle, 16) : '';
+            if ($handle) fclose($handle);
+            $isJpeg = str_starts_with($signature, "\xFF\xD8\xFF");
+            $isPng = str_starts_with($signature, "\x89PNG\r\n\x1A\n");
+            if (! $isJpeg && ! $isPng) {
+                return back()->withInput()->withErrors(['photo' => 'Blocked: the file signature does not match a JPG or PNG image.']);
+            }
+            if (str_contains(strtolower(file_get_contents($file->getRealPath())), 'eicar')) {
+                return back()->withInput()->withErrors(['photo' => 'Blocked: infected test file detected (EICAR).']);
+            }
+
+            $photoPath = $file->store('concern-drafts', 'local');
+            if (! $photoPath) {
+                return back()->withInput()->withErrors(['photo' => 'The photo could not be saved. Please try uploading it again.']);
+            }
+
+            if (! empty($draft['photo_path'])) {
+                Storage::disk('local')->delete($draft['photo_path']);
+            }
+            $draft['photo_path'] = $photoPath;
+            $draft['photo_name'] = $originalName;
+            $draft['photo_size'] = $file->getSize();
+            session([self::DRAFT => $draft]);
+        }
+
         $data = $request->validate([
             'barangay'     => ['required', Rule::in(Barangay::where('is_active',true)->pluck('name')->all())],
             'concern'      => ['required', 'string', 'min:10', 'max:2000'],
@@ -89,30 +129,7 @@ class ConcernController extends Controller
 
         $photoPath = $draft['photo_path'] ?? null;
         $photoName = $draft['photo_name'] ?? null;
-
-        if ($request->hasFile('photo')) {
-            $file = $request->file('photo');
-            $originalName = $file->getClientOriginalName();
-            if (preg_match('/\.[^\/.]+\.[^\/.]+$/i', $originalName)) {
-                return back()->withInput()->withErrors(['photo' => 'Blocked: double file extensions are not allowed.']);
-            }
-            $handle = fopen($file->getRealPath(), 'rb');
-            $signature = $handle ? fread($handle, 16) : '';
-            if ($handle) fclose($handle);
-            $isJpeg = str_starts_with($signature, "\xFF\xD8\xFF");
-            $isPng = str_starts_with($signature, "\x89PNG\r\n\x1A\n");
-            if (! $isJpeg && ! $isPng) {
-                return back()->withInput()->withErrors(['photo' => 'Blocked: the file signature does not match a JPG or PNG image.']);
-            }
-            if (str_contains(strtolower(file_get_contents($file->getRealPath())), 'eicar')) {
-                return back()->withInput()->withErrors(['photo' => 'Blocked: infected test file detected (EICAR).']);
-            }
-
-            if ($photoPath) Storage::disk('local')->delete($photoPath);
-            $photoPath = $file->store('concern-drafts', 'local');
-            $photoName = $originalName;
-            $photoSize = $file->getSize();
-        }
+        $photoSize = $draft['photo_size'] ?? 0;
 
         session([self::DRAFT => [
             'barangay'   => $data['barangay'],

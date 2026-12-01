@@ -2,112 +2,140 @@
 @section('title', 'Check Concern Status')
 
 @section('content')
-@php
-    $cats = config('concerns.categories');
-    $fmt  = fn ($d) => $d->format('j M Y, h:i A');
-@endphp
-<h1>Check concern status</h1>
-<p class="lead">Use your reference number to see where your concern is in the review process.</p>
-
-<form class="card lookup" method="GET" action="{{ route('concerns.status') }}">
-  <div>
-    <label class="field" for="refInput" style="margin-top:0">Reference number</label>
-    <div class="lookup-row">
-      <input type="text" id="refInput" name="ref" value="{{ $ref }}" placeholder="VIC-2026-000001" autocomplete="off">
-      <button type="submit" class="btn primary" style="white-space:nowrap">Check status</button>
+<div class="status-page">
+  <div class="status-page-heading">
+    <div>
+      <h1>Check concern status</h1>
+      <p>Track a submitted concern with its reference number.</p>
     </div>
-    <div class="hint">Enter the full reference number shown on your receipt.</div>
+    @if($concern)
+      <button class="btn status-print no-print" type="button" onclick="window.print()">Print status</button>
+    @endif
   </div>
-  <div><h4>Looking for your reference number?</h4><p>Check the confirmation page or receipt you saved after submitting your concern, or pick one from your list below.</p></div>
-</form>
 
-@if($concern)
-@php
-    $stages = [
-        ['at' => $concern->submitted_at, 'name' => 'Received', 'done' => 'Your report was safely recorded.', 'wait' => ''],
-        ['at' => $concern->analyzed_at,  'name' => 'Analyzed', 'done' => 'Concern details and categories analyzed.', 'wait' => 'Waiting for analysis.'],
-        ['at' => $concern->matched_at,   'name' => 'Matched',  'done' => 'Potentially relevant demo ordinances found.', 'wait' => 'Waiting for ordinance matching.'],
-        ['at' => $concern->reviewed_at,  'name' => 'Reviewed', 'done' => 'Municipal staff reviewed the suggested match.', 'wait' => 'Municipal staff review the suggested match.'],
-    ];
-    $last = $concern->lastStage();
-    $allDone = $last === 3;
-    $summary = [
-        0 => ['Received • Awaiting analysis', 'Your concern has been safely recorded. Analysis and ordinance matching have not started yet. No action is needed from you at this stage.'],
-        1 => ['Analyzed • Awaiting ordinance matching', 'Your concern has been analyzed. We are now looking for potentially relevant demo ordinances. No action is needed from you.'],
-        2 => ['Matched • Awaiting municipal staff review', 'Your concern has been analyzed and matched to potentially relevant demo ordinances. Staff have not reviewed the match yet. No action is needed from you at this stage.'],
-        3 => ['Reviewed • Complete', 'Municipal staff have reviewed the suggested match. Contact the municipal office and quote your reference number for any next step.'],
-    ][$last];
-    $badge = in_array($last, [0, 3]) ? [$last === 0 ? 'Received' : 'Reviewed', 'received'] : ['Needs review', 'review'];
-@endphp
-<div class="grid">
-  <section class="card">
-    <div class="card-head">
-      <div class="ref-label">Concern status</div>
-      <span class="badge {{ $badge[1] }}">{{ $badge[0] }}</span>
-    </div>
-    <div class="status-ref">{{ $concern->reference }}</div>
-    <h2 style="margin:0">Review progress</h2>
-    <div class="progress">
-      @foreach($stages as $i => $s)
-        @php
-            $done = $i <= $last;
-            $cls = $allDone ? ($done ? 'done' : '') : ($i < $last ? 'done' : ($i === $last ? 'current' : ''));
-        @endphp
-        <div class="p-step {{ $cls }}">
-          <div class="p-dot">{{ $cls === 'done' ? '✓' : '' }}</div>
-          <h5>{{ $s['name'] }}</h5>
-          @if($done)
-            <p>{{ $s['done'] }}</p><time>{{ $fmt($s['at']) }}</time>
-          @else
-            <p>{{ $s['wait'] }}</p><span class="pend">Pending{{ $i === 3 ? ' staff review' : '' }}</span>
+  <form class="card status-search" method="GET" action="{{ route('concerns.status') }}">
+    <label class="visually-hidden" for="refInput">Reference number</label>
+    <input type="text" id="refInput" name="ref" value="{{ $ref }}" placeholder="Enter reference number" autocomplete="off">
+    <button type="submit" class="btn primary">Check status</button>
+  </form>
+
+  @if($concern)
+    @php
+        $cats = config('concerns.categories');
+        $submittedAt = $concern->submitted_at->timezone('Asia/Manila');
+        $stages = [
+            ['at' => $concern->submitted_at, 'name' => 'Received', 'done' => 'Report recorded', 'wait' => 'Awaiting receipt'],
+            ['at' => $concern->analyzed_at, 'name' => 'Analyzed', 'done' => 'Details analyzed', 'wait' => 'Awaiting analysis'],
+            ['at' => $concern->matched_at, 'name' => 'Matched', 'done' => 'Match found', 'wait' => 'Awaiting match'],
+            ['at' => $concern->reviewed_at, 'name' => 'Reviewed', 'done' => 'Review complete', 'wait' => 'Awaiting staff review'],
+        ];
+        $last = $concern->lastStage();
+        $summary = [
+            0 => ['Awaiting analysis', 'Your report is recorded. No action is needed while analysis begins.'],
+            1 => ['Awaiting ordinance matching', 'Analysis is complete. A local ordinance match is being checked.'],
+            2 => ['Awaiting municipal staff review', 'A potential match was found and is waiting for staff review.'],
+            3 => ['Review complete', 'Municipal staff have reviewed your concern.'],
+        ][$last];
+        if ($concern->decision === 'rejected') {
+            $summary = ['Concern rejected', $concern->rejection_reason ?: 'A reason was not provided.'];
+        }
+        $badge = $concern->decision === 'rejected'
+            ? ['Rejected', 'review']
+            : ($last === 0 ? ['Received', 'received'] : ($last === 3 ? ['Reviewed', 'reviewed'] : ['Needs review', 'review']));
+    @endphp
+
+    <div class="status-results">
+      <section class="card status-progress-card" aria-labelledby="status-progress-title">
+        <div class="status-card-heading">
+          <div>
+            <p class="status-eyebrow">Concern status</p>
+            <h2 class="status-reference">{{ $concern->reference }}</h2>
+          </div>
+          <span class="badge {{ $badge[1] }}">{{ $badge[0] }}</span>
+        </div>
+
+        <h3 class="status-section-title" id="status-progress-title">Review progress</h3>
+        <div class="progress">
+          @foreach($stages as $i => $stage)
+            @php
+                $done = $i <= $last;
+                $stepClass = $i < $last ? 'done' : ($i === $last ? 'current' : '');
+                $stepDate = $stage['at'] ? $stage['at']->timezone('Asia/Manila') : null;
+                $showStepDate = $done && $stepDate && $stepDate->toDateString() !== $submittedAt->toDateString();
+            @endphp
+            <div class="p-step {{ $stepClass }}">
+              <div class="p-dot" aria-hidden="true">{{ $stepClass === 'done' ? '✓' : '' }}</div>
+              <h4>{{ $stage['name'] }}</h4>
+              <p>{{ $done ? $stage['done'] : $stage['wait'] }}</p>
+              @if($showStepDate)
+                <time datetime="{{ $stepDate->toDateString() }}">{{ $stepDate->format('M j') }}</time>
+              @endif
+            </div>
+          @endforeach
+        </div>
+
+        <div class="status-banner" role="status">
+          <b>{{ $summary[0] }}</b>
+          <p>{{ $summary[1] }}</p>
+          @if($concern->reports_count > 1)
+            <small>{{ $concern->reports_count }} residents also reported this concern.</small>
           @endif
         </div>
+        <p class="status-footnote">Note: Ordinance matches are automated suggestions pending staff review.</p>
+      </section>
+
+      <aside class="card status-summary-card" aria-labelledby="submitted-concern-title">
+        <div class="status-summary-heading">
+          <h2 id="submitted-concern-title">Submitted concern</h2>
+          <p>Submitted: {{ $submittedAt->format('M j, Y') }} • {{ $submittedAt->format('g:i A') }}</p>
+        </div>
+        <p class="status-summary-description">{{ $concern->description }}</p>
+        <div class="status-summary-field">
+          <span>Barangay</span>
+          <strong>{{ $concern->barangay }}</strong>
+        </div>
+        @if($concern->categoryKeys())
+          <div class="chips status-categories">
+            @foreach($concern->categoryKeys() as $key)
+              @if(isset($cats[$key]))
+                <span class="chip {{ $cats[$key]['cls'] }}">{{ $cats[$key]['label'] }}</span>
+              @endif
+            @endforeach
+          </div>
+        @endif
+        @if($concern->photo_path)
+          <span class="status-photo-badge">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>
+            1 Photo Attached
+          </span>
+        @else
+          <span class="status-photo-badge status-no-photo">No photo attached</span>
+        @endif
+      </aside>
+    </div>
+  @elseif($ref !== '')
+    <div class="card not-found">
+      <h2>We couldn't find that reference number</h2>
+      <p>No concern of yours matches “{{ $ref }}”. Check for typos and make sure you entered the full number from your receipt.</p>
+    </div>
+  @endif
+
+  @if(!$concern && $mine->isNotEmpty())
+    <section class="card mine">
+      <h2>Your recent concerns</h2>
+      @foreach($mine as $recentConcern)
+        <a class="row" href="{{ route('concerns.status', ['ref' => $recentConcern->reference]) }}">
+          <span><b>{{ $recentConcern->reference }}</b> <span class="muted">• {{ $recentConcern->barangay }}</span></span>
+          <span class="muted">{{ $recentConcern->submitted_at->format('j M Y') }}</span>
+        </a>
       @endforeach
-    </div>
-    <div class="status-box"><b>{{ $summary[0] }}</b><p>{{ $summary[1] }}</p></div>
-    @if($concern->reports_count>1)<div class="notice" role="status">{{ $concern->reports_count }} residents also reported this concern.</div>@endif
-    @if($concern->decision==='rejected')
-      <div class="warn" role="alert"><b>Concern rejected</b>{{ $concern->rejection_reason ?: 'A reason was not provided.' }}</div>
-    @endif
-    <div class="legal"><b>An ordinance match is not a final legal decision.</b> It is a suggestion, not legal advice or a promise of resolution. Authorized municipal staff review the match before any next step.</div>
-    <div class="updated">Last updated: {{ $fmt($stages[$last]['at']) }}</div>
-  </section>
-  <aside class="side">
-    <div class="card sub-card">
-      <h2>What you submitted</h2>
-      <div class="q">“{{ $concern->description }}”</div>
-      <div class="meta">{{ $concern->barangay }}{{ $concern->location ? ' • '.$concern->location : '' }}</div>
-      <div class="chips">
-        @foreach($concern->categoryKeys() as $k)<span class="chip {{ $cats[$k]['cls'] }}">{{ $cats[$k]['label'] }}</span>@endforeach
-      </div>
-      <div class="meta photo-meta">Photo: {{ $concern->photo_name ?: 'None attached' }}</div>
-      <div class="foot">Submitted {{ $fmt($concern->submitted_at) }}</div>
-    </div>
-    <div class="card handy">
-      <h3>Keep your reference handy</h3>
-      <p>Check back for updates. When asking municipal staff about this concern, quote {{ $concern->reference }}.</p>
-    </div>
-  </aside>
-</div>
-@elseif($ref !== '')
-<div class="card not-found"><h2>We couldn't find that reference number</h2>
-  <p>No concern of yours matches “{{ $ref }}”. Check for typos and make sure you entered the full number from your receipt.</p></div>
-@endif
+    </section>
+  @endif
 
-@if($mine->isNotEmpty())
-<section class="card mine">
-  <h2>Your recent concerns</h2>
-  @foreach($mine as $m)
-    <a class="row" href="{{ route('concerns.status', ['ref' => $m->reference]) }}">
-      <span><b>{{ $m->reference }}</b> <span class="muted">• {{ $m->barangay }}</span></span>
-      <span class="muted">{{ $m->submitted_at->format('j M Y') }}</span>
-    </a>
-  @endforeach
-</section>
-@endif
-
-<div class="actions no-print" style="margin-top:24px">
-  <a class="btn" href="{{ route('concerns.create') }}">Submit another concern</a>
-  <button class="btn" type="button" onclick="window.print()">Print status</button>
+  @if(!$concern)
+    <div class="actions no-print status-page-actions">
+      <a class="btn" href="{{ route('concerns.create') }}">Submit another concern</a>
+    </div>
+  @endif
 </div>
 @endsection

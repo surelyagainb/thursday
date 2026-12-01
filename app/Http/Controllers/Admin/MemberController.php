@@ -25,7 +25,6 @@ class MemberController extends Controller
         return response()->streamDownload(function () {
             $output = fopen('php://output', 'w');
             fputcsv($output, ['first_name', 'last_name', 'email', 'psn'], ',', '"', '');
-            fputcsv($output, ['Maria', 'Santos', 'maria.santos@example.com', '1234-5678-9012'], ',', '"', '');
             fclose($output);
         }, 'citizen-import-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
@@ -33,7 +32,7 @@ class MemberController extends Controller
     public function importCitizens(Request $request)
     {
         $request->validate([
-            'citizens_csv' => ['required', 'file', 'extensions:csv,txt', 'max:2048'],
+            'citizens_csv' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
         ]);
 
         $handle = fopen($request->file('citizens_csv')->getRealPath(), 'rb');

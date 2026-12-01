@@ -787,6 +787,11 @@ html[data-theme="dark"] .menu button:hover {
   margin: 0
 }
 
+.location-map-message.location-error {
+  color: var(--red);
+  font-weight: 600
+}
+
 .concern-location-card > .location-map {
   margin: 0
 }
@@ -2501,5 +2506,61 @@ html[data-theme="dark"] .dashboard-overview .stat:hover {
   .citizen-dashboard-primary,
   .citizen-dashboard-secondary {
     justify-content: center
+  }
+}
+
+@media (max-width: 767.98px) {
+  .citizen-dashboard,
+  .dashboard-overview,
+  .dashboard-recent {
+    width: 100%;
+    min-width: 0
+  }
+
+  .citizen-dashboard-hero {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 28px 20px
+  }
+
+  .citizen-dashboard-hero-copy {
+    width: 100%;
+    min-width: 0
+  }
+
+  .citizen-dashboard-hero h1,
+  .citizen-dashboard-intro {
+    max-width: 100%;
+    overflow-wrap: anywhere
+  }
+
+  .citizen-dashboard-hero h1 {
+    font-size: clamp(28px, 7vw, 36px)
+  }
+
+  .citizen-dashboard-actions {
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px
+  }
+
+  .citizen-dashboard-actions>a {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    justify-content: center;
+    white-space: normal
+  }
+
+  .dashboard-overview .stats {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .dashboard-overview .stat {
+    width: 100%;
+    min-width: 0
   }
 }

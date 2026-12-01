@@ -149,7 +149,7 @@
 <dialog id="importCitizens" class="dialog dialog-wide">
   <form method="POST" action="{{ route('admin.members.import') }}" enctype="multipart/form-data" class="stack">@csrf
     <h2>Import citizen accounts</h2>
-    <p class="muted small">Upload a CSV with <b>first_name</b>, <b>last_name</b>, <b>email</b>, and <b>psn</b> columns. PSNs may be entered with or without hyphens and must contain exactly 12 digits. Each PSN and email must be unique within the CSV. Existing citizen accounts are matched by PSN and updated; non-citizen account conflicts are rejected.</p>
+    <p class="muted small">Upload a CSV with <b>first_name</b>, <b>last_name</b>, <b>email</b>, and <b>psn</b> columns. The downloadable template contains headers only; add your citizen records before uploading. PSNs may be entered with or without hyphens and must contain exactly 12 digits. Each PSN and email must be unique within the CSV. Existing citizen accounts are matched by PSN and updated; non-citizen or deleted-account conflicts are rejected.</p>
     <p class="muted small">New accounts remain inactive until the citizen requests an email activation code and uses it to sign in. They will set a password after activation. Existing citizen accounts are added without changing their passwords. Limit: 20 citizens per import.</p>
     <div class="field">
       <label for="citizens-csv">CSV file *</label>

@@ -29,13 +29,13 @@
 <div class="app">
   <header class="topbar role-topbar staff-topbar">
     <div class="role-topbar-inner">
-      <div class="side-brand role-brand">
+      <a class="side-brand role-brand" href="{{ route('staff.dashboard') }}">
         @include('partials.seal')
         <span class="brand-copy">
           <span class="brand-title">Municipality of Victoria</span>
           <span class="brand-sub">ORIENTAL MINDORO, PHILIPPINES</span>
         </span>
-      </div>
+      </a>
       <nav class="side-nav role-nav" id="sidebar" aria-label="Staff navigation">
         @foreach($nav as [$route, $label, $pattern])
           <a href="{{ route($route) }}" class="{{ request()->routeIs($pattern) ? 'active' : '' }}">{{ $label }}</a>

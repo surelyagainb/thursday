@@ -9,11 +9,17 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    const toggle = document.querySelector("[data-theme-toggle]");
-    if (!toggle) return;
+    const toggles = [...document.querySelectorAll("[data-theme-toggle]")];
+    if (!toggles.length) return;
 
-    toggle.checked = root.dataset.theme === "dark";
-    toggle.addEventListener("change", function () {
+    const syncToggles = function () {
+      toggles.forEach(toggle => {
+        toggle.checked = root.dataset.theme === "dark";
+      });
+    };
+    syncToggles();
+
+    toggles.forEach(toggle => toggle.addEventListener("change", function () {
       const theme = toggle.checked ? "dark" : "light";
       if (theme === "dark") root.dataset.theme = "dark";
       else delete root.dataset.theme;
@@ -23,6 +29,7 @@
       } catch (error) {
         console.error("Could not save the theme preference.", error);
       }
-    });
+      syncToggles();
+    }));
   });
 })();

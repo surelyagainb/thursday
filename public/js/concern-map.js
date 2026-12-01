@@ -21,8 +21,11 @@
   let victoriaBoundary = [];
   let lastValidPoint = null;
 
-  function setMessage(text) {
+  function setMessage(text, isError) {
     message.textContent = text;
+    message.classList.toggle("location-error", Boolean(isError));
+    message.setAttribute("role", isError ? "alert" : "status");
+    message.setAttribute("aria-live", isError ? "assertive" : "polite");
   }
 
   try {
@@ -31,7 +34,7 @@
       throw new Error("Victoria boundary is missing");
     }
   } catch (error) {
-    setMessage("Victoria's municipal boundary could not be loaded. Map pin selection is unavailable.");
+    setMessage("Victoria's municipal boundary could not be loaded. Map pin selection is unavailable.", true);
     currentLocationButton.disabled = true;
     return;
   }
@@ -148,7 +151,7 @@
   function updatePin(lat, lng) {
     if (!isInsideVictoria(lat, lng)) {
       if (marker && lastValidPoint) marker.setLatLng(lastValidPoint);
-      setMessage("The pin must be inside Victoria. Choose a location within the outlined boundary.");
+      setMessage("The pin must be inside Victoria. Choose a location within the outlined boundary.", true);
       return false;
     }
 
@@ -284,7 +287,7 @@
           updatePin(point.lat, point.lng);
         });
         if (hasCoordinates) {
-          setMessage("The saved pin was outside Victoria and has been cleared. Choose a location within the outlined boundary.");
+          setMessage("The saved pin was outside Victoria and has been cleared. Choose a location within the outlined boundary.", true);
         }
       }
 
@@ -295,7 +298,7 @@
         });
       });
     }).catch(function () {
-      setMessage("The map could not load. Check your connection and retry.");
+      setMessage("The map could not load. Check your connection and retry.", true);
       return false;
     }).then(function (initialized) {
       mapInitialization = null;
@@ -307,7 +310,7 @@
 
   function useCurrentLocation() {
     if (!navigator.geolocation) {
-      setMessage("GPS is unavailable. Click the map to place a pin or select your barangay.");
+      setMessage("GPS is unavailable. Click the map to place a pin or select your barangay.", true);
       return;
     }
 
@@ -317,25 +320,25 @@
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
         if (!isInsideVictoria(lat, lng)) {
-          setMessage("Your current location is outside Victoria. Choose a location within the outlined boundary.");
+          setMessage("You are not currently in Victoria. Choose a location within the outlined boundary.", true);
           return;
         }
         map.setView([lat, lng], 16);
         updatePin(lat, lng);
       }, function (error) {
         const messages = {
-          1: "Location permission was denied. Click the map to place a pin or select your barangay.",
+          1: "We couldn't access your location, so we can't confirm whether you are in Victoria. Allow location access or select a location on the map.",
           2: "Your location could not be determined. Click the map to place a pin or select your barangay.",
           3: "Location lookup timed out. Click the map to place a pin or select your barangay."
         };
-        setMessage(messages[error.code] || "GPS is unavailable. Click the map to place a pin or select your barangay.");
+        setMessage(messages[error.code] || "GPS is unavailable. Click the map to place a pin or select your barangay.", true);
       }, {
         enableHighAccuracy: true,
         timeout: 15000,
         maximumAge: 60000
       });
     } catch (error) {
-      setMessage("GPS could not be started. Click the map to place a pin or select your barangay.");
+      setMessage("GPS could not be started. Click the map to place a pin or select your barangay.", true);
     }
   }
 

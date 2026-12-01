@@ -26,11 +26,14 @@
         </span>
       </a>
 
-      <nav class="nav role-nav" id="citizenSidebar" aria-label="Citizen navigation">
-        <a class="nav-link {{ request()->routeIs('citizen.dashboard') ? 'active' : '' }}" href="{{ route('citizen.dashboard') }}">My concerns</a>
-        <a class="nav-link {{ request()->routeIs('concerns.create', 'concerns.review') ? 'active' : '' }}" href="{{ route('concerns.create') }}">Submit a concern</a>
-        <a class="nav-link {{ request()->routeIs('concerns.ordinance*') ? 'active' : '' }}" href="{{ route('concerns.ordinances') }}">Ordinances</a>
-        <a class="nav-link {{ request()->routeIs('concerns.status*') ? 'active' : '' }}" href="{{ route('concerns.status') }}">Track a concern</a>
+      <nav class="nav role-nav citizen-mobile-drawer" id="citizenSidebar" aria-label="Citizen navigation">
+        <div class="role-nav-links">
+          <a class="nav-link {{ request()->routeIs('citizen.dashboard') ? 'active' : '' }}" href="{{ route('citizen.dashboard') }}"><span class="desktop-nav-label">My concerns</span><span class="mobile-nav-label">Dashboard</span></a>
+          <a class="nav-link {{ request()->routeIs('concerns.create', 'concerns.review') ? 'active' : '' }}" href="{{ route('concerns.create') }}">Submit a concern</a>
+          <a class="nav-link {{ request()->routeIs('concerns.ordinance*') ? 'active' : '' }}" href="{{ route('concerns.ordinances') }}">Ordinances</a>
+          <a class="nav-link {{ request()->routeIs('concerns.status*') ? 'active' : '' }}" href="{{ route('concerns.status') }}">Track a concern</a>
+        </div>
+        @include('partials.account-menu', ['accountUser' => $u, 'mobileSidebar' => true])
       </nav>
 
       <div class="role-right-zone">
@@ -46,7 +49,7 @@
     <h1 class="role-page-title">@yield('title')</h1>
     <div class="topbar-actions">
       @include('partials.notification-menu')
-      @include('partials.account-menu', ['accountUser' => $u])
+      @include('partials.account-menu', ['accountUser' => $u, 'accountMenuClass' => 'mobile-account-menu-hidden'])
     </div>
   </div>
   @endauth
@@ -58,7 +61,7 @@
       </div>
     </main>
   </div>
-  @include('partials.system-footer')
+  @include('partials.system-footer', ['footerClass' => 'citizen-system-footer'])
 </div>
 @stack('scripts')
 <script>

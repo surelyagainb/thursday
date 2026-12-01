@@ -73,7 +73,6 @@
 
         @yield('content')
     </main>
-    @include('partials.system-footer')
 </div>
 @stack('scripts')
 <script>
