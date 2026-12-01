@@ -38,7 +38,7 @@ class DatabaseSeeder extends Seeder
         if (! $admin) {
             $admin = new User();
             $admin->forceFill([
-                'name'                => 'Patrick Pacia',
+                'name'                => 'Aldrev Elemento',
                 'username'            => 'admin',
                 'email'               => env('ADMIN_EMAIL', 'admin@victoria.test'),
                 'password'            => 'admin',

@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\EnvironmentController;
 use App\Http\Controllers\Admin\BarangayController;
 use App\Http\Controllers\Admin\CommitteeController;
 use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ConcernController;
