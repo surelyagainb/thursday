@@ -33,7 +33,7 @@ class MemberController extends Controller
     public function importCitizens(Request $request)
     {
         $request->validate([
-            'citizens_csv' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+            'citizens_csv' => ['required', 'file', 'extensions:csv,txt', 'max:2048'],
         ]);
 
         $handle = fopen($request->file('citizens_csv')->getRealPath(), 'rb');
