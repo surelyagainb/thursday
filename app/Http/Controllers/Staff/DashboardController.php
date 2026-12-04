@@ -99,6 +99,7 @@ class DashboardController extends Controller
         $concerns = Concern::filter(['barangay' => $barangay, 'category' => $category])
             ->whereNull('canonical_concern_id')
             ->where('submitted_at', '>=', $from)
+            ->where('submitted_at', '<=', now())
             ->get(['id','reference','barangay','description','categories','submitted_at','matched_at','reviewed_at','decision','reports_count','rejection_reason']);
         $recentConcerns = $concerns->sortByDesc('submitted_at')->take(10)->values();
 
@@ -124,7 +125,10 @@ class DashboardController extends Controller
 
             $perMonth = array_fill_keys(array_keys($labels), 0);
             foreach ($concerns as $c) {
-                if (\in_array($key, $c->categoryKeys(), true)) $perMonth[$c->submitted_at->format('Y-m')]++;
+                if (! \in_array($key, $c->categoryKeys(), true)) continue;
+
+                $month = $c->submitted_at->format('Y-m');
+                if (isset($perMonth[$month])) $perMonth[$month]++;
             }
             $chart[] = ['key' => $key, 'label' => $cat['label'], 'data' => array_values($perMonth)];
         }

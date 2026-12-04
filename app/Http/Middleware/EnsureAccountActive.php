@@ -17,15 +17,20 @@ class EnsureAccountActive
         $notOnMasterlist = $user
             && $user->role === 'citizen'
             && ! $user->is_victoria_masterlist;
+        $canViewSuspensionNotice = $user
+            && $user->role === 'citizen'
+            && $user->status === \App\Models\User::STATUS_SUSPENDED
+            && $user->is_victoria_masterlist
+            && $request->routeIs('concerns.create', 'concerns.preview', 'concerns.store');
 
-        if ($user && ($user->status !== 'active' || ! $user->is_active || $notOnMasterlist)) {
+        if ($user && ($user->status !== 'active' || ! $user->is_active || $notOnMasterlist) && ! $canViewSuspensionNotice) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
             if ($notOnMasterlist) {
                 return redirect()->route('login')->withErrors([
-                    'identity' => 'This account is not on the Victoria citizen masterlist. Please contact the Municipal Hall.',
+                    'email' => 'This account is not on the Victoria citizen masterlist. Please contact the Municipal Hall.',
                 ]);
             }
 

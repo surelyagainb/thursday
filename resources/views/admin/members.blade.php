@@ -4,13 +4,13 @@
 @section('lead','Create and manage citizen and Sangguniang Bayan accounts.')
 
 @section('content')
-@if($errors->has('citizen_import'))
-<div class="flash err" role="alert">{{ $errors->first('citizen_import') }}</div>
+@if($errors->has('account_import'))
+<div class="flash err" role="alert">{{ $errors->first('account_import') }}</div>
 @endif
 <form class="card account-filters" method="GET">
-  <input type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search name, username, email or PSN" aria-label="Search accounts">
+  <input type="search" name="q" value="{{ $filters['q'] }}" placeholder="Search name, username, email or ID number" aria-label="Search accounts">
   <select name="role" aria-label="Filter by role"><option value="">All roles</option><option value="citizen" @selected($filters['role']==='citizen')>Citizen</option><option value="sb_member" @selected($filters['role']==='sb_member')>SB member</option><option value="admin" @selected($filters['role']==='admin')>Administrator</option></select>
-  <select name="status" aria-label="Filter by status"><option value="">All statuses</option><option value="active" @selected($filters['status']==='active')>Active</option><option value="pending" @selected($filters['status']==='pending')>Pending</option><option value="declined" @selected($filters['status']==='declined')>Declined</option><option value="deactivated" @selected($filters['status']==='deactivated')>Deactivated</option></select>
+  <select name="status" aria-label="Filter by status"><option value="">All statuses</option><option value="active" @selected($filters['status']==='active')>Active</option><option value="pending" @selected($filters['status']==='pending')>Pending Activation</option><option value="inactive" @selected($filters['status']==='inactive')>Inactive</option></select>
   <button type="submit" class="btn">Filter</button>
   <a class="btn" href="{{ route('admin.members.index') }}">Reset</a>
 </form>
@@ -19,7 +19,8 @@
       <h2>All accounts</h2>
       <div class="members-actions">
         <a class="btn" href="{{ route('admin.members.import-template') }}">CSV template</a>
-        <button type="button" class="btn" data-open="importCitizens">Import citizens CSV</button>
+        <button type="button" class="btn" data-open="importCitizens">Import master list CSV</button>
+        <button type="button" class="btn primary" data-open="addAccount">+ Add Account</button>
     </div>
     </div>
   <table class="table responsive-table" data-sortable>
@@ -28,6 +29,13 @@
     <tbody>
     @forelse($members as $member)
       <tr>
+        @php
+          $accountStatus = match ($member->status) {
+            'active' => ['Active', 'green'],
+            'pending' => ['Pending Activation', 'warning'],
+            default => ['Inactive', 'grey'],
+          };
+        @endphp
         <td data-label="Account"><div class="value-sm">{{ $member->name }}</div><div class="muted small">{{ $member->email ?: $member->mobile }}</div></td>
         <td data-label="Username">{{ $member->username }}</td>
         <td data-label="Role">
@@ -39,17 +47,14 @@
             @endif
           </div>
         </td>
-        <td data-label="Status"><span class="pill {{ $member->is_active?'green':'grey' }}">{{ ucfirst($member->status ?: ($member->is_active?'active':'deactivated')) }}</span></td>
+        <td data-label="Status"><span class="pill {{ $accountStatus[1] }}">{{ $accountStatus[0] }}</span></td>
         <td data-label="Actions">
           <details class="row-actions">
             <summary class="btn small-btn" aria-label="Edit account actions for {{ $member->name }}">Edit</summary>
             <div class="row-actions-menu">
               <button type="button" class="btn small-btn" data-open="edit-{{ $member->id }}">Edit account</button>
-              @if($member->isSbMember() && $member->status === 'pending')
-                <form method="POST" action="{{ route('admin.members.approve',$member) }}">@csrf<button type="submit" class="btn small-btn">Approve</button></form>
-                <form method="POST" action="{{ route('admin.members.decline',$member) }}">@csrf<button type="submit" class="btn small-btn danger">Decline</button></form>
-              @elseif(!($member->isAdmin() && $member->id===auth()->id()))
-                @if(! $member->is_active)<button type="button" class="btn small-btn danger" data-open="hard-{{ $member->id }}">Delete</button>@endif
+              @if(!($member->isAdmin() && $member->id===auth()->id()) && $member->status === 'inactive')
+                <button type="button" class="btn small-btn danger" data-open="hard-{{ $member->id }}">Delete</button>
               @endif
               <button type="button" class="btn small-btn" data-open="change-password-{{ $member->id }}">Change password</button>
             </div>
@@ -65,52 +70,106 @@
 </section>
 
 @foreach($members as $member)
-@php($isEditingMember = request()->query('edit_member') == $member->id)
-<dialog id="edit-{{ $member->id }}" class="dialog">
-  <form id="edit-form-{{ $member->id }}" method="POST" action="{{ route('admin.members.update',$member) }}" class="stack">@csrf @method('PUT')
-    <h2>Edit {{ $member->username }}</h2>
-    <div class="field"><label for="en-{{ $member->id }}">Full name *</label><input id="en-{{ $member->id }}" name="name" value="{{ $isEditingMember ? old('name', $member->name) : $member->name }}" required>@if($isEditingMember)@error('name', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif</div>
-    <div class="field"><label for="eu-{{ $member->id }}">Username *</label><input id="eu-{{ $member->id }}" name="username" value="{{ $isEditingMember ? old('username', $member->username) : $member->username }}" required>@if($isEditingMember)@error('username', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif</div>
-    <div class="field"><label for="ee-{{ $member->id }}">Email * (required for email verification)</label><input id="ee-{{ $member->id }}" type="email" name="email" value="{{ $isEditingMember ? old('email', $member->email) : $member->email }}" required>@if($isEditingMember)@error('email', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif</div>
-    <div class="field"><label for="em-{{ $member->id }}">Mobile (optional)</label><input id="em-{{ $member->id }}" name="mobile" value="{{ $isEditingMember ? old('mobile', $member->mobile) : $member->mobile }}">@if($isEditingMember)@error('mobile', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif</div>
-    @if($member->role === 'citizen')
-      <div class="field"><label for="psn-{{ $member->id }}">PhilSys Number (PSN) *</label><input id="psn-{{ $member->id }}" name="psn" value="{{ $isEditingMember ? old('psn', $member->psn) : $member->psn }}" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="1234-5678-9012" required>@if($isEditingMember)@error('psn', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif</div>
-    @endif
-    @if($member->isSbMember())
+@php
+  $isEditingMember = request()->query('edit_member') == $member->id;
+@endphp
+<dialog id="edit-{{ $member->id }}" class="dialog account-edit-dialog" aria-labelledby="edit-title-{{ $member->id }}">
+  <div class="account-edit-header">
+    <h2 id="edit-title-{{ $member->id }}">Edit Account <span>· {{ $member->roleLabel() }}</span></h2>
+    <button type="button" class="account-edit-close" aria-label="Close edit account dialog" onclick="this.closest('dialog').close()">×</button>
+  </div>
+  <div class="account-edit-body">
+    <form id="edit-form-{{ $member->id }}" method="POST" action="{{ route('admin.members.update',$member) }}" class="account-edit-form">@csrf @method('PUT')
+      <div class="field"><label for="en-{{ $member->id }}">Full name *</label><input id="en-{{ $member->id }}" name="name" value="{{ $isEditingMember ? old('name', $member->name) : $member->name }}" required>@if($isEditingMember)@error('name', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif</div>
+      <div class="field"><label for="eu-{{ $member->id }}">Username *</label><input id="eu-{{ $member->id }}" name="username" value="{{ $isEditingMember ? old('username', $member->username) : $member->username }}" required>@if($isEditingMember)@error('username', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif</div>
       <div class="field">
-        <label for="committee-{{ $member->id }}">Committee assignment</label>
-        <select id="committee-{{ $member->id }}" name="committee">
-          <option value="">Unassigned</option>
-          @foreach($committees as $committee)
-            <option value="{{ $committee->key }}" @selected(($isEditingMember ? old('committee', $member->committees[0] ?? '') : ($member->committees[0] ?? '')) === $committee->key)>{{ $committee->name }}</option>
-          @endforeach
-        </select>
-        @if($isEditingMember)@error('committee', 'editMember')<div class="error">{{ $message }}</div>@enderror @endif
+        <label for="ee-{{ $member->id }}">Email address *</label>
+        <input id="ee-{{ $member->id }}" type="email" name="email" value="{{ $isEditingMember ? old('email', $member->email) : $member->email }}" required aria-describedby="email-help-{{ $member->id }}">
+        <small id="email-help-{{ $member->id }}" class="account-edit-help">{{ $member->isAdmin() ? 'Used for account notifications and recovery.' : 'Used for account verification and notifications.' }}</small>
+        @if($isEditingMember)@error('email', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif
       </div>
-    @endif
-  </form>
-  @if($member->isSbMember())
-    <details class="committee-create-inline" @if($errors->getBag('createCommittee')->any() && old('return_member_id') == $member->id) open @endif>
-      <summary>Add a new committee</summary>
-      <form method="POST" action="{{ route('admin.committees.store') }}" class="stack">
-        @csrf
-        <input type="hidden" name="return_member_id" value="{{ $member->id }}">
+      <div class="field"><label for="id-number-{{ $member->id }}">ID number</label><input id="id-number-{{ $member->id }}" name="id_number" value="{{ $isEditingMember ? old('id_number', $member->id_number) : $member->id_number }}" maxlength="60">@if($isEditingMember)@error('id_number', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif</div>
+      <div class="field"><label for="birthdate-{{ $member->id }}">Birthdate</label><input id="birthdate-{{ $member->id }}" type="date" name="birthdate" value="{{ $isEditingMember ? old('birthdate', $member->birthdate?->format('Y-m-d')) : $member->birthdate?->format('Y-m-d') }}" max="{{ now()->subDay()->format('Y-m-d') }}">@if($isEditingMember)@error('birthdate', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif</div>
+      @unless($member->isAdmin())
         <div class="field">
-          <label for="committee-name-{{ $member->id }}">Committee name *</label>
-          <input id="committee-name-{{ $member->id }}" name="committee_name" value="{{ old('return_member_id') == $member->id ? old('committee_name') : '' }}" maxlength="190" required>
-          @if(old('return_member_id') == $member->id)
-            @error('committee_name', 'createCommittee')<div class="error">{{ $message }}</div>@enderror
-          @endif
+          <label for="barangay-{{ $member->id }}">Registered Barangay @if($member->role === 'citizen')*@else(optional)@endif</label>
+          <select id="barangay-{{ $member->id }}" name="barangay" @required($member->role === 'citizen')>
+            <option value="">Choose barangay...</option>
+            @foreach($barangays as $barangay)
+              <option value="{{ $barangay->name }}" @selected(($isEditingMember ? old('barangay', $member->barangay?->name) : $member->barangay?->name) === $barangay->name)>{{ $barangay->name }}{{ $barangay->is_active ? '' : ' (inactive)' }}</option>
+            @endforeach
+          </select>
+          @if($isEditingMember)@error('barangay', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif
         </div>
-        <button type="submit" class="btn">Add and assign committee</button>
-      </form>
-    </details>
-  @endif
-  <div class="edit-dialog-footer">
-    @if(! in_array($member->status, ['pending', 'declined'], true) && !($member->isAdmin() && $member->id===auth()->id()))
-      <form method="POST" action="{{ route('admin.members.toggle',$member) }}" class="edit-toggle-form">@csrf<button type="submit" class="btn small-btn danger">{{ $member->is_active?'Deactivate':'Reactivate' }}</button></form>
+      @endunless
+      <div class="field"><label for="em-{{ $member->id }}">Mobile</label><input id="em-{{ $member->id }}" name="mobile" value="{{ $isEditingMember ? old('mobile', $member->mobile) : $member->mobile }}">@if($isEditingMember)@error('mobile', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif</div>
+      @if($member->role === 'citizen')
+        <section class="account-edit-role-section" aria-labelledby="psn-heading-{{ $member->id }}">
+          <h3 id="psn-heading-{{ $member->id }}">PhilSys Number (PSN)</h3>
+          <div class="field">
+            <label for="psn-{{ $member->id }}">PhilSys Number (PSN) @if($member->psn)*@else(optional)@endif</label>
+            <input id="psn-{{ $member->id }}" name="psn" value="{{ $isEditingMember ? old('psn', $member->psn) : $member->psn }}" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="1234-5678-9012" @required($member->psn)>
+            @if($isEditingMember)@error('psn', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif
+          </div>
+        </section>
+      @endif
+      @if($member->isSbMember())
+        <section class="account-edit-role-section" aria-labelledby="committee-heading-{{ $member->id }}">
+          <h3 id="committee-heading-{{ $member->id }}">Committee assignments</h3>
+          <p class="account-edit-help">Select any number. Each committee can be assigned to only one SB member.</p>
+          @php
+            $assignedCommitteeKeys = $member->committeeAssignments->pluck('key')->all();
+            $selectedCommitteeKeys = $isEditingMember ? old('committees', $assignedCommitteeKeys) : $assignedCommitteeKeys;
+            $selectedCommitteeKeys = is_array($selectedCommitteeKeys) ? array_map('strval', $selectedCommitteeKeys) : [];
+          @endphp
+          <div class="committee-assignment-list account-edit-committee-list">
+            @foreach($committees as $committee)
+              @php($assignedToOther = $committee->assigned_user_id && (int) $committee->assigned_user_id !== (int) $member->id)
+              <label class="committee-assignment-option{{ $assignedToOther ? ' is-assigned' : '' }}">
+                <input type="checkbox" name="committees[]" value="{{ $committee->key }}" @checked(in_array($committee->key, $selectedCommitteeKeys, true)) @disabled($assignedToOther)>
+                <span>
+                  {{ $committee->name }}
+                  @if($assignedToOther)
+                    <small>Assigned to {{ $committee->assigned_user_name ?: 'another SB member' }}</small>
+                  @endif
+                </span>
+              </label>
+            @endforeach
+          </div>
+          @if($isEditingMember)
+            @foreach($errors->getBag('editMember')->getMessages() as $errorKey => $messages)
+              @if($errorKey === 'committees' || str_starts_with($errorKey, 'committees.'))
+                <div class="error" role="alert">{{ $messages[0] }}</div>
+                @break
+              @endif
+            @endforeach
+          @endif
+        </section>
+      @endif
+    </form>
+    @if($member->isSbMember())
+      <details class="committee-create-inline" @if($errors->getBag('createCommittee')->any() && old('return_member_id') == $member->id) open @endif>
+        <summary>Add a new committee</summary>
+        <form method="POST" action="{{ route('admin.committees.store') }}" class="stack">
+          @csrf
+          <input type="hidden" name="return_member_id" value="{{ $member->id }}">
+          <div class="field">
+            <label for="committee-name-{{ $member->id }}">Committee name *</label>
+            <input id="committee-name-{{ $member->id }}" name="committee_name" value="{{ old('return_member_id') == $member->id ? old('committee_name') : '' }}" maxlength="190" required>
+            @if(old('return_member_id') == $member->id)
+              @error('committee_name', 'createCommittee')<div class="error" role="alert">{{ $message }}</div>@enderror
+            @endif
+          </div>
+          <button type="submit" class="btn">Add and assign committee</button>
+        </form>
+      </details>
     @endif
-    <div class="actions">
+  </div>
+  <div class="account-edit-footer">
+    @if(!($member->isAdmin() && $member->id===auth()->id()))
+      <form method="POST" action="{{ route('admin.members.toggle',$member) }}" class="edit-toggle-form">@csrf<button type="submit" class="btn small-btn danger">{{ $member->status === 'inactive'?'Reactivate':'Deactivate' }}</button></form>
+    @endif
+    <div class="account-edit-footer-actions">
       <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
       <button type="submit" form="edit-form-{{ $member->id }}" class="btn primary">Save changes</button>
     </div>
@@ -135,10 +194,10 @@
     <div class="actions"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" class="btn primary">Change password</button></div>
   </form>
 </dialog>
-@if(! $member->is_active)
+@if($member->status === 'inactive')
 <dialog id="hard-{{ $member->id }}" class="dialog">
   <form method="POST" action="{{ route('admin.members.destroy',$member) }}" class="stack">@csrf @method('DELETE')
-    <h2>Permanently delete account</h2><p class="muted">Type <b>{{ $member->username }}</b> to confirm. Deactivated accounts only.</p>
+    <h2>Permanently delete account</h2><p class="muted">Type <b>{{ $member->username }}</b> to confirm. Inactive accounts only.</p>
     <input type="text" name="username_confirm" required placeholder="{{ $member->username }}">
     <div class="actions"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" class="btn danger solid">Delete permanently</button></div>
   </form>
@@ -146,41 +205,108 @@
 @endif
 @endforeach
 
-<dialog id="importCitizens" class="dialog dialog-wide">
-  <form method="POST" action="{{ route('admin.members.import') }}" enctype="multipart/form-data" class="stack">@csrf
-    <h2>Import citizen accounts</h2>
-    <p class="muted small">Upload a CSV with <b>first_name</b>, <b>last_name</b>, <b>email</b>, and <b>psn</b> columns. The downloadable template contains headers only; add your citizen records before uploading. PSNs may be entered with or without hyphens and must contain exactly 12 digits. Each PSN and email must be unique within the CSV. Existing citizen accounts are matched by PSN and updated; non-citizen or deleted-account conflicts are rejected.</p>
-    <p class="muted small">New accounts remain inactive until the citizen requests an email activation code and uses it to sign in. They will set a password after activation. Existing citizen accounts are added without changing their passwords. Limit: 20 citizens per import.</p>
+<dialog id="addAccount" class="dialog account-editor-dialog">
+  <form method="POST" action="{{ route('admin.members.store') }}" class="stack account-editor-form">@csrf
+    <h2>+ Add Account</h2>
+    <p class="muted small">Create a citizen or SB account from the master list. The initial password is the ID number followed by the birthdate in YYMMDD format; the user must activate their email and choose a new password.</p>
     <div class="field">
-      <label for="citizens-csv">CSV file *</label>
-      <div class="csv-file-row">
-        <div class="csv-file-picker">
-          <input id="citizens-csv" class="csv-file-input" type="file" name="citizens_csv" accept=".csv,text/csv" required>
-          <label for="citizens-csv" class="btn csv-file-button">Choose CSV file</label>
-        </div>
-        <span id="citizens-csv-name" class="muted small" aria-live="polite">No file chosen</span>
-      </div>
-      @error('citizens_csv')<div class="error">{{ $message }}</div>@enderror
+      <label for="new-account-role">Role *</label>
+      <select id="new-account-role" name="role" data-account-role required>
+        <option value="citizen" @selected(old('role', 'citizen') === 'citizen')>Citizen</option>
+        <option value="sb" @selected(old('role') === 'sb')>Staff / SB</option>
+      </select>
+      @error('role')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field">
+      <label for="new-account-id">ID number *</label>
+      <input id="new-account-id" name="id_number" value="{{ old('id_number') }}" maxlength="60" required>
+      @error('id_number')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field">
+      <label for="new-account-name">Full name *</label>
+      <input id="new-account-name" name="full_name" value="{{ old('full_name') }}" maxlength="120" required>
+      @error('full_name')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field">
+      <label for="new-account-email">Email *</label>
+      <input id="new-account-email" type="email" name="email" value="{{ old('email') }}" maxlength="190" required>
+      @error('email')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field">
+      <label for="new-account-birthdate">Birthdate *</label>
+      <input id="new-account-birthdate" type="date" name="birthdate" value="{{ old('birthdate') }}" max="{{ now()->subDay()->format('Y-m-d') }}" required>
+      @error('birthdate')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field">
+      <label for="new-account-barangay">Registered Barangay <span data-account-barangay-label>*</span></label>
+      <select id="new-account-barangay" name="barangay" data-account-barangay>
+        <option value="">Choose barangay...</option>
+        @foreach($barangays->where('is_active', true) as $barangay)
+          <option value="{{ $barangay->name }}" @selected(old('barangay') === $barangay->name)>{{ $barangay->name }}</option>
+        @endforeach
+      </select>
+      @error('barangay')<div class="error">{{ $message }}</div>@enderror
     </div>
     <div class="actions">
       <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
-      <button type="submit" class="btn primary">Import citizens</button>
+      <button type="submit" class="btn primary">Add Account</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="importCitizens" class="dialog dialog-wide">
+  <form method="POST" action="{{ route('admin.members.import') }}" enctype="multipart/form-data" class="stack">@csrf
+    <h2>Import master list accounts</h2>
+    <p class="muted small">Upload a CSV with <b>id_number</b>, <b>full_name</b>, <b>email</b>, <b>birthdate</b>, <b>role</b>, and <b>barangay</b> columns. Role must be <b>citizen</b> or <b>sb</b>; barangay is required for citizens and optional for SB/staff. New accounts receive an ID number and YYMMDD birthdate temporary password and must activate by email. Activated matching accounts keep their password and activation status. Limit: 20 accounts per import.</p>
+    <div class="field">
+      <label for="accounts-csv">CSV file *</label>
+      <div class="csv-file-row">
+        <div class="csv-file-picker">
+          <input id="accounts-csv" class="csv-file-input" type="file" name="accounts_csv" accept=".csv,text/csv" required>
+          <label for="accounts-csv" class="btn csv-file-button">Choose CSV file</label>
+        </div>
+        <span id="accounts-csv-name" class="muted small" aria-live="polite">No file chosen</span>
+      </div>
+      @error('accounts_csv')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="submit" class="btn primary">Import accounts</button>
     </div>
   </form>
 </dialog>
 @push('scripts')
 <script>
-const citizensCsvInput=document.getElementById('citizens-csv');
-const citizensCsvName=document.getElementById('citizens-csv-name');
-citizensCsvInput?.addEventListener('change',()=>{
-  citizensCsvName.textContent=citizensCsvInput.files?.[0]?.name||'No file chosen';
+const accountsCsvInput=document.getElementById('accounts-csv');
+const accountsCsvName=document.getElementById('accounts-csv-name');
+accountsCsvInput?.addEventListener('change',()=>{
+  accountsCsvName.textContent=accountsCsvInput.files?.[0]?.name||'No file chosen';
 });
-@if($errors->has('citizens_csv') || $errors->has('citizen_import'))
+const accountRoleSelect=document.querySelector('[data-account-role]');
+const accountBarangaySelect=document.querySelector('[data-account-barangay]');
+const accountBarangayLabel=document.querySelector('[data-account-barangay-label]');
+const syncAccountBarangayRequirement=()=>{
+  if(!accountRoleSelect||!accountBarangaySelect||!accountBarangayLabel)return;
+  const required=accountRoleSelect.value==='citizen';
+  accountBarangaySelect.required=required;
+  accountBarangayLabel.textContent=required?'*':'(optional)';
+};
+accountRoleSelect?.addEventListener('change',syncAccountBarangayRequirement);
+syncAccountBarangayRequirement();
+@if($errors->has('accounts_csv') || $errors->has('account_import'))
 document.addEventListener('DOMContentLoaded',()=>document.getElementById('importCitizens')?.showModal());
+@endif
+@if($errors->hasAny(['role','id_number','full_name','email','birthdate','barangay']))
+document.addEventListener('DOMContentLoaded',()=>document.getElementById('addAccount')?.showModal());
 @endif
 @foreach($members as $member)
 @if(request()->query('edit_member') == $member->id)
-document.addEventListener('DOMContentLoaded',()=>document.getElementById('edit-{{ $member->id }}')?.showModal());
+document.addEventListener('DOMContentLoaded',()=>{
+  document.getElementById('edit-{{ $member->id }}')?.showModal();
+  const url=new URL(window.location.href);
+  url.searchParams.delete('edit_member');
+  window.history.replaceState(window.history.state,'',url);
+});
 @endif
 @if(old('change_password_member_id') == $member->id && $errors->getBag('changePassword')->any())
 document.addEventListener('DOMContentLoaded',()=>document.getElementById('change-password-{{ $member->id }}')?.showModal());

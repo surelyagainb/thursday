@@ -25,7 +25,7 @@ class OrdinanceMatcher
     {
         $rules      = config('matching');
         $labels     = collect(config('concerns.categories'))->map(fn ($c) => $c['label']);
-        $text       = trim($concern->description.' '.$concern->location);
+        $text       = trim(($concern->title ?? '').' '.$concern->description.' '.$concern->location);
         $categories = $concern->categories ?: [];
 
         $results = [];

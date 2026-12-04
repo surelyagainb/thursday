@@ -46,28 +46,38 @@ class CommitteeController extends Controller
             $key = substr($baseKey, 0, 64 - strlen($suffixText)).$suffixText;
         }
 
-        $committee = DB::transaction(function () use ($key, $data, $member) {
+        DB::transaction(function () use ($key, $data, $member) {
             $committee = Committee::create([
                 'key' => $key,
                 'name' => $data['committee_name'],
             ]);
 
-            $previousCommittees = $member->committees ?? [];
+            $previousCommittees = $member->committeeAssignments()
+                ->orderBy('committees.key')
+                ->pluck('committees.key')
+                ->all();
             $previousNames = Committee::query()
                 ->whereIn('key', $previousCommittees)
                 ->pluck('name', 'key');
-            $previousName = $previousCommittees
-                ? ($previousNames[$previousCommittees[0]] ?? $previousCommittees[0])
+            $previousLabel = $previousCommittees
+                ? collect($previousCommittees)->map(fn ($committeeKey) => $previousNames[$committeeKey] ?? $committeeKey)->implode(', ')
                 : 'Unassigned';
-            $member->forceFill(['committees' => [$committee->key]])->save();
+            $member->committeeAssignments()->syncWithoutDetaching([$committee->key]);
+            $assignmentKeys = array_values(array_unique([...$previousCommittees, $committee->key]));
+            $assignmentNames = $previousNames->all();
+            $assignmentNames[$committee->key] = $committee->name;
+            $assignmentLabel = collect($assignmentKeys)
+                ->map(fn ($committeeKey) => $assignmentNames[$committeeKey] ?? $committeeKey)
+                ->implode(', ');
+            $member->forceFill([
+                'committees' => $assignmentKeys,
+            ])->save();
 
             AuditLogger::security('Committee added', $committee->name);
             AuditLogger::security(
                 'SB committee assignment updated',
-                $member->username.' · '.$previousName.' → '.$committee->name
+                $member->username.' · '.$previousLabel.' → '.$assignmentLabel
             );
-
-            return $committee;
         });
 
         return redirect()

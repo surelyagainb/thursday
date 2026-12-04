@@ -11,6 +11,7 @@
             'created_at' => $notification->created_at,
             'read_at' => $notification->read_at,
             'link' => $notification->link,
+            'type' => $notification->type,
             'action_label' => $notification->link ? 'Open notification' : 'View full notification',
         ]);
     }
@@ -26,8 +27,17 @@
     <h2>Notifications</h2>
     <div class="notification-list">
       @forelse($recentNotifications as $notification)
-        <article class="notification-item {{ $notification['read_at'] ? '' : 'unread' }}">
+        @php
+          $strikeSeverity = match ($notification['type'] ?? '') {
+              'strike_warning' => ['class' => 'warning', 'label' => 'Warning'],
+              'strike_suspension' => ['class' => 'suspension', 'label' => 'Suspended'],
+              'strike_blocked' => ['class' => 'blocked', 'label' => 'Blocked'],
+              default => null,
+          };
+        @endphp
+        <article class="notification-item {{ $notification['read_at'] ? '' : 'unread' }}{{ $strikeSeverity ? ' notification-item--'.$strikeSeverity['class'] : '' }}">
           <div class="notification-item-copy">
+            @if($strikeSeverity)<span class="notification-strike-badge notification-strike-badge--{{ $strikeSeverity['class'] }}">{{ $strikeSeverity['label'] }}</span>@endif
             <strong>{{ $notification['title'] }}</strong>
             @if($notification['message'])<p>{{ $notification['message'] }}</p>@endif
             <time datetime="{{ $notification['created_at']->toISOString() }}">{{ $notification['created_at']->diffForHumans() }}</time>

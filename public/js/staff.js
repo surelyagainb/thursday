@@ -78,7 +78,12 @@
   $$("[data-tabs]").forEach(function (root) {
     var btns = $$("[data-tab]", root), panels = $$("[data-panel]", root);
     function show(n) {
-      btns.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === n); });
+      btns.forEach(function (b) {
+        var active = b.dataset.tab === n;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+        b.tabIndex = active ? 0 : -1;
+      });
       panels.forEach(function (p) { p.hidden = p.dataset.panel !== n; });
     }
     btns.forEach(function (b) { b.addEventListener("click", function () { show(b.dataset.tab); }); });

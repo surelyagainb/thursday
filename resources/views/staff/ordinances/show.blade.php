@@ -1,6 +1,8 @@
 {{-- SB ordinance record and editable metadata. --}}
 @extends('layouts.staff')
-@section('title', 'Ordinance Detail')
+@section('title', $ordinance->number)
+@section('heading', $ordinance->number)
+@section('lead', 'Ordinance details, publication information, and PDF preview.')
 @section('crumb', 'Ordinance detail')
 
 @section('content')
@@ -17,7 +19,6 @@
 
 <article class="ordinance-document staff-ordinance-document">
   <header class="ordinance-record-head">
-    <h1>{{ $ordinance->number }}</h1>
     <div class="ordinance-record-meta">
       <span>Date enacted</span>
       <strong>{{ $ordinance->enacted_on?->format('j F Y') ?? 'Not recorded' }}</strong>
@@ -44,7 +45,7 @@
         <div><dt>Fiscal year</dt><dd>{{ $ordinance->enacted_on?->format('Y') ?? 'Not recorded' }}</dd></div>
         <div><dt>Published by</dt><dd>{{ $ordinance->published_by ?: 'Not recorded' }}</dd></div>
       </dl>
-      <a class="btn primary ordinance-open-pdf" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">
+      <a class="ordinance-download" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">
         <span aria-hidden="true">↓</span> Open PDF
       </a>
     </section>

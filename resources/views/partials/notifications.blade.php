@@ -48,10 +48,21 @@
             @endforelse
         @else
         @forelse($notifications as $notification)
-            <article class="notification-page-item {{ $notification->read_at ? '' : 'is-unread' }}">
+            @php
+                $strikeSeverity = match ($notification->type) {
+                    'strike_warning' => ['class' => 'warning', 'label' => 'Warning'],
+                    'strike_suspension' => ['class' => 'suspension', 'label' => 'Suspended'],
+                    'strike_blocked' => ['class' => 'blocked', 'label' => 'Blocked'],
+                    default => null,
+                };
+            @endphp
+            <article class="notification-page-item {{ $notification->read_at ? '' : 'is-unread' }}{{ $strikeSeverity ? ' notification-page-item--'.$strikeSeverity['class'] : '' }}">
                 <div class="notification-page-copy">
                     <div class="notification-page-item-heading">
                         <h2>{{ $notification->title }}</h2>
+                        @if($strikeSeverity)
+                            <span class="notification-page-strike-badge notification-page-strike-badge--{{ $strikeSeverity['class'] }}">{{ $strikeSeverity['label'] }}</span>
+                        @endif
                         @if(! $notification->read_at)
                             <span class="notification-page-badge is-unread">Unread</span>
                         @else

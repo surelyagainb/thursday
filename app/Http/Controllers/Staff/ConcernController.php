@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Staff;
 use App\Http\Controllers\Controller;
 use App\Models\Concern;
 use App\Models\Ordinance;
+use App\Models\UserViolation;
 use App\Services\AuditLogger;
 use App\Services\OrdinanceMatcher;
 use Illuminate\Http\Request;
@@ -12,6 +13,7 @@ use Illuminate\Validation\Rule;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /** SB members reviewing concerns: list, detail with candidate ordinances, and their decisions. */
@@ -23,7 +25,7 @@ class ConcernController extends Controller
         $filters = $request->only(['q', 'category', 'barangay']);
         $status  = $request->query('status');
 
-        $query = Concern::filter($filters)->staffStatus($status);
+        $query = Concern::with(['user.barangay'])->filter($filters)->staffStatus($status);
         $concerns = $query
             ->latest('submitted_at')->paginate(15)->withQueryString();
 
@@ -49,19 +51,21 @@ class ConcernController extends Controller
             $concern->log('Viewed by staff');
         }
 
-        $concern->load(['user', 'matches.ordinance', 'matchedOrdinance', 'logs.user']);
+        $concern->load(['user.barangay', 'matches.ordinance', 'matchedOrdinance', 'logs.user']);
         $candidates = $concern->matches->sortByDesc('score')->values();
+        $photoAvailable = $concern->photo_path && Storage::disk('local')->exists($concern->photo_path);
 
         // No suggestions: show the page for manual linking
         if ($candidates->isEmpty()) {
             return view('staff.concerns.nomatch', [
                 'concern'   => $concern,
                 'ordinances' => Ordinance::orderBy('title')->get(['id', 'title', 'number']),
+                'photoAvailable' => $photoAvailable,
             ]);
         }
 
         // For each suggestion, which keywords were found (used for highlighting and the explanation)
-        $text  = trim($concern->description.' '.$concern->location);
+        $text  = trim(($concern->title ?? '').' '.$concern->description.' '.$concern->location);
         $rules = config('matching');
         $cands = $candidates->map(fn ($m) => [
             'match' => $m,
@@ -78,7 +82,7 @@ class ConcernController extends Controller
             'selected' => $selected,
             'section'  => $selected['match']->ordinance->bestSection($selected['hits']),
             'offices'  => $this->offices($concern),
-            'photoAvailable' => $concern->photo_path && Storage::disk('local')->exists($concern->photo_path),
+            'photoAvailable' => $photoAvailable,
         ]);
     }
 
@@ -95,7 +99,7 @@ class ConcernController extends Controller
         ]);
     }
 
-    /** Confirm or reject the selected ordinance match. Staff can change their mind later. */
+    /** Confirm the selected ordinance match. */
     public function decide(Request $request, Concern $concern)
     {
         $this->authorizeConcernMutation($request, $concern, true);
@@ -103,72 +107,193 @@ class ConcernController extends Controller
         if ($concern->decision === 'confirmed') {
             return back()->withErrors(['decision' => 'This match was already confirmed and cannot be confirmed twice.']);
         }
-        $rejectionRules = [
-            Rule::requiredIf($request->input('action') === 'reject'),
-            'nullable',
-            'string',
-            'max:1000',
-        ];
-        if ($request->input('action') === 'reject') {
-            $rejectionRules[] = $this->moreThanTwentyWords();
-        }
 
         $data = $request->validate([
-            'action'       => ['required', Rule::in(['confirm', 'reject'])],
+            'action'       => ['required', Rule::in(['confirm'])],
             'ordinance_id' => ['required', 'exists:ordinances,id'],
-            'note'         => ['required_if:action,confirm', 'nullable', 'string', 'max:500'],
-            'rejection_reason' => $rejectionRules,
+            'note'         => ['required', 'string', 'max:500'],
         ], [
-            'note.required_if' => 'Please add a message before confirming the match.',
-            'rejection_reason.required' => 'Please explain why you are disapproving this concern.',
+            'note.required' => 'Please add a message before confirming the match.',
         ]);
 
         $ordinance = Ordinance::findOrFail($data['ordinance_id']);
-        $confirm   = $data['action'] === 'confirm';
         $note      = trim($data['note'] ?? '');
         $environmentConcern = $concern->isEnvironmentRelated();
 
         $concern->forceFill([
-            'decision'             => $confirm ? 'confirmed' : 'rejected',
+            'decision'             => 'confirmed',
             'matched_ordinance_id' => $ordinance->id,
             'reviewed_at'          => now(),
             'reviewed_by'          => $request->user()->id,
-            'rejection_reason'     => $confirm ? null : trim($data['rejection_reason'] ?? ''),
-            'match_confirmed_at'   => $confirm ? now() : null,
+            'rejection_reason'     => null,
+            'match_confirmed_at'   => now(),
         ])->save();
 
-        $concern->log(($confirm
-            ? ($environmentConcern ? 'Concern approved: ' : 'Match confirmed: ')
-            : ($environmentConcern ? 'Concern disapproved: ' : 'Match rejected: ')
-        ).$ordinance->title.'.'.($note !== '' ? ' Note: '.$note : ''));
+        $concern->log(($environmentConcern ? 'Concern approved: ' : 'Match confirmed: ')
+            .$ordinance->title.'.'.($note !== '' ? ' Note: '.$note : ''));
         AuditLogger::activity(
-            $confirm
-                ? ($environmentConcern ? 'Environment concern approved' : 'Match confirmed')
-                : ($environmentConcern ? 'Environment concern disapproved' : 'Match rejected'),
+            $environmentConcern ? 'Environment concern approved' : 'Match confirmed',
             $concern->reference.' · '.$ordinance->title
         );
         Notification::create([
             'user_id' => $concern->user_id,
-            'title' => $confirm
-                ? ($environmentConcern ? 'Concern approved' : 'Concern reviewed')
-                : ($environmentConcern ? 'Concern disapproved' : 'Concern rejected'),
-            'message' => $confirm
-                ? ($environmentConcern
-                    ? 'Concern '.$concern->reference.' was approved.'
-                    : 'Municipal staff reviewed concern '.$concern->reference.'.')
-                : 'Concern '.$concern->reference.($environmentConcern ? ' was disapproved. Reason: ' : ' was rejected. Reason: ').($concern->rejection_reason ?: 'Not provided'),
+            'title' => $environmentConcern ? 'Concern approved' : 'Concern reviewed',
+            'message' => $environmentConcern
+                ? 'Concern '.$concern->reference.' was approved.'
+                : 'Municipal staff reviewed concern '.$concern->reference.'.',
             'type' => 'concern',
             'link' => route('concerns.status', ['ref' => $concern->reference]),
         ]);
 
-        if ($confirm) {
-            $message = $environmentConcern ? 'Concern approved.' : 'Match confirmed.';
+        $message = $environmentConcern ? 'Concern approved.' : 'Match confirmed.';
 
-            return redirect()->route('staff.dashboard')->with('status', $message.' Reviewed by '.$request->user()->username.'.');
+        return redirect()->route('staff.dashboard')->with('status', $message.' Reviewed by '.$request->user()->username.'.');
+    }
+
+    /** Disapprove a concern and automatically record strikes for selected violation categories. */
+    public function disapprove(Request $request, Concern $concern)
+    {
+        $this->authorizeConcernMutation($request, $concern, true);
+
+        $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);
+        $data = $request->validate([
+            'categories' => ['required', 'array', 'min:1', 'max:3'],
+            'categories.*' => ['required', 'string', 'distinct', Rule::in([
+                'duplicate', 'outside_jurisdiction', 'incomplete', 'sexual_harassment', 'troll_spam', 'misinformation',
+            ])],
+            'remarks' => ['required', 'string', 'min:20', 'max:2000'],
+        ], [
+            'categories.required' => 'Select at least one disapproval category.',
+            'categories.min' => 'Select at least one disapproval category.',
+            'categories.max' => 'Select no more than three disapproval categories.',
+            'remarks.min' => 'The disapproval reason must be at least 20 characters.',
+        ]);
+
+        $labels = [
+            'duplicate' => 'Duplicate concern',
+            'outside_jurisdiction' => 'Outside municipal jurisdiction',
+            'incomplete' => 'Incomplete or unclear details',
+            'sexual_harassment' => 'Sexual harassment / explicit content',
+            'troll_spam' => 'Trolls / spam / gibberish submission',
+            'misinformation' => 'Misinformation / false report',
+        ];
+        $violationCategories = ['sexual_harassment', 'troll_spam', 'misinformation'];
+        $selectedViolationCategories = array_values(array_intersect($data['categories'], $violationCategories));
+        $recordViolation = $selectedViolationCategories !== [];
+
+        $actor = $request->user();
+        $reasonLabel = implode(', ', array_map(fn ($category) => $labels[$category], $data['categories']));
+        $remarks = trim($data['remarks']);
+
+        $result = DB::transaction(function () use ($concern, $actor, $data, $reasonLabel, $remarks, $selectedViolationCategories, $recordViolation, $labels) {
+            $lockedConcern = Concern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
+            if ($lockedConcern->decision === 'confirmed') {
+                return 'A confirmed concern cannot be disapproved.';
+            }
+            if ($lockedConcern->decision === 'rejected') {
+                return 'This concern has already been disapproved.';
+            }
+
+            $user = User::whereKey($lockedConcern->user_id)->lockForUpdate()->firstOrFail();
+            $rejectionReason = $reasonLabel.': '.$remarks;
+
+            $lockedConcern->forceFill([
+                'decision' => 'rejected',
+                'reviewed_at' => now(),
+                'reviewed_by' => $actor->id,
+                'rejection_reason' => $rejectionReason,
+                'match_confirmed_at' => null,
+            ])->save();
+            $lockedConcern->log('Concern disapproved. Categories: '.$reasonLabel.'. Remarks: '.$remarks, $actor);
+
+            if ($recordViolation) {
+                foreach ($selectedViolationCategories as $violationCategory) {
+                    $user->violation_count = min(255, ((int) $user->violation_count) + 1);
+                    $strike = (int) $user->violation_count;
+                    $action = match (true) {
+                        $strike === 1 => 'warning',
+                        $strike === 2 => '7_day_cooldown',
+                        default => 'account_suspended',
+                    };
+
+                    if ($action === '7_day_cooldown') {
+                        $user->submission_suspended_until = now()->addDays(7);
+                    } elseif ($action === 'account_suspended') {
+                        $user->status = User::STATUS_SUSPENDED;
+                        $user->is_active = false;
+                    }
+
+                    $violation = UserViolation::create([
+                        'user_id' => $user->id,
+                        'concern_id' => $lockedConcern->id,
+                        'recorded_by' => $actor->id,
+                        'created_by' => $actor->id,
+                        'updated_by' => $actor->id,
+                        'barangay' => $lockedConcern->barangay,
+                        'category' => 'user_violation',
+                        'reason' => $violationCategory,
+                        'remarks' => $remarks,
+                        'action_taken' => $action,
+                        'description' => $remarks,
+                        'occurred_at' => now()->toDateString(),
+                        'status' => 'open',
+                    ]);
+                    $violation->reference = 'VIC-VIO-'.now()->format('Y').'-'.str_pad((string) $violation->id, 6, '0', STR_PAD_LEFT);
+                    $violation->save();
+                    $lockedConcern->log('User violation strike '.$strike.' recorded for '.$labels[$violationCategory].'. Action: '.$action.'.', $actor);
+
+                    AuditLogger::activity('User violation recorded', $violation->reference.' · strike '.$strike.' · '.$action, $actor);
+
+                    [$strikeTitle, $strikeMessage, $notificationType] = match ($action) {
+                        'warning' => [
+                            'Account Warning (Strike 1 of 3)',
+                            'A violation was recorded for '.$labels[$violationCategory].' on concern '.$lockedConcern->reference.'. A 2nd strike triggers a 7-day submission suspension.',
+                            'strike_warning',
+                        ],
+                        '7_day_cooldown' => [
+                            '7-Day Submission Suspension (Strike 2 of 3)',
+                            'A violation was recorded for '.$labels[$violationCategory].' on concern '.$lockedConcern->reference.'. Submissions resume on '.$user->submission_suspended_until->format('M j, Y').' at '.$user->submission_suspended_until->format('g:i A').'. A 3rd strike will permanently block submission privileges.',
+                            'strike_suspension',
+                        ],
+                        default => [
+                            'Account Blocked / Suspended (Strike 3 of 3)',
+                            'A violation was recorded for '.$labels[$violationCategory].' on concern '.$lockedConcern->reference.'. Submission privileges are permanently blocked pending Municipal Admin review.',
+                            'strike_blocked',
+                        ],
+                    };
+
+                    Notification::create([
+                        'user_id' => $user->id,
+                        'title' => $strikeTitle,
+                        'message' => $strikeMessage,
+                        'type' => $notificationType,
+                        'link' => route('concerns.status', ['ref' => $lockedConcern->reference]),
+                    ]);
+                }
+
+                $user->save();
+            }
+
+            Notification::create([
+                'user_id' => $user->id,
+                'title' => 'Concern disapproved',
+                'message' => 'Concern '.$lockedConcern->reference.' was disapproved. '.$rejectionReason,
+                'type' => 'concern',
+                'link' => route('concerns.status', ['ref' => $lockedConcern->reference]),
+            ]);
+
+            AuditLogger::activity('Concern disapproved', $lockedConcern->reference.' · '.$reasonLabel, $actor);
+
+            return null;
+        });
+
+        if ($result !== null) {
+            return back()->withErrors(['disapprove' => $result]);
         }
-        return back()->with('status', $environmentConcern
-            ? 'Concern disapproved. The reason was saved and sent to the citizen.'
-            : 'Match rejected. A reason was saved and shown to the citizen.');
+
+        return back()
+            ->with('status', 'Concern disapproved and the decision was recorded.')
+            ->with('status_type', 'error');
     }
 
     /** Send the concern to another office, with a reason (shown in the activity log). */
@@ -232,6 +357,12 @@ class ConcernController extends Controller
     {
         $this->authorizeConcernMutation($request, $concern, true);
         $environmentConcern = $concern->isEnvironmentRelated();
+        if ($environmentConcern) {
+            return back()->withErrors([
+                'disapprove' => 'Select a disapproval category using the Disapprove concern form.',
+            ]);
+        }
+
         $data = $request->validate([
             'rejection_reason' => ['required', 'string', 'max:1000', $this->moreThanTwentyWords()],
         ], [
@@ -256,9 +387,11 @@ class ConcernController extends Controller
             'link' => route('concerns.status', ['ref' => $concern->reference]),
         ]);
 
-        return back()->with('status', $environmentConcern
-            ? 'Concern disapproved. The reason was sent to the citizen.'
-            : "Marked as unmatched. The citizen's tracker now shows Reviewed.");
+        return back()
+            ->with('status', $environmentConcern
+                ? 'Concern disapproved. The reason was sent to the citizen.'
+                : "Marked as unmatched. The citizen's tracker now shows Reviewed.")
+            ->with('status_type', 'error');
     }
 
     public function snooze(Request $request, Concern $concern)
@@ -323,4 +456,5 @@ class ConcernController extends Controller
             }
         };
     }
+
 }

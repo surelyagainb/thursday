@@ -26,7 +26,7 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Configure the Google Apps Script webhook and set `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set your Gmail SMTP values and `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -42,31 +42,37 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
 
 ---
 
-## 2. Email verification (OTP)
+## 2. Email verification and recovery (Gmail OTP)
 
-Registration and login both use a six-digit code sent by email. A new citizen account stays pending until its email code is verified. After registration, users sign in with their username, email, or mobile number and password, then enter the code sent to the email address on their account.
+Signing in normally uses a password and does not require an OTP. Citizens first activate their imported account with a six-digit email code, then set a permanent password. SB members verify their email during registration and wait for an administrator to approve their account. Password recovery and certain account-contact changes also use email codes.
 
-Every account that can sign in needs an email address. Mobile numbers remain optional contact information. The code expires after 5 minutes, can be used once, and allows up to 5 incorrect attempts. A new code can be requested after 60 seconds.
+Citizens sign in with their registered email. SB members and administrators can sign in with their username, email, or mobile number. Every account needs an email address; mobile numbers are optional contact information. A code expires after 10 minutes, can be used once, and allows up to 5 incorrect attempts. A new code can be requested after 60 seconds.
 
-Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can open. The seeded administrator uses that email address and needs it to receive login codes. The starter password is still `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
+Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
-To send all application emails through Google Apps Script, deploy your script as a web app and set the deployment URL and a shared secret in `.env`:
+To use Gmail, open `.env` and set the mail values below. Use a Google **App Password**, not your normal Gmail password. Turn on 2-Step Verification in the Google account first, then create the App Password at https://myaccount.google.com/apppasswords.
 
 ```env
-GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
-GMAIL_WEBHOOK_SECRET=your-shared-secret
-GMAIL_WEBHOOK_TIMEOUT=20
+MAIL_MAILER=smtp
+MAIL_SCHEME=null
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USERNAME=your-gmail@gmail.com
+MAIL_PASSWORD="abcd efgh ijkl mnop"
+MAIL_FROM_ADDRESS=your-gmail@gmail.com
+MAIL_FROM_NAME="Victoria Admin"
 ```
 
-The webhook receives a JSON POST with `secret`, `to`, `subject`, `html`, and `fromName` fields. `fromName` comes from `APP_NAME`. Configure the Apps Script to verify the shared secret before sending. The same webhook is used for verification codes, password reset codes, temporary passwords, and the `mail:test` command. `MAIL_FROM_ADDRESS` is only used as the default recipient by `mail:test`; pass an explicit recipient to test another inbox. Keep the secret private and never upload `.env` to GitHub.
+`MAIL_USERNAME` and `MAIL_FROM_ADDRESS` should be the Gmail account used by the system to send verification codes. Users can receive the code at their own email address; they do not need to use Gmail. Keep `.env` private and do not upload it to GitHub.
 
 **After every change to `.env`, run `php artisan config:clear`.** Laravel remembers the old values until you do.
 
 ### If the code does not arrive
 
-Run this in the terminal. It shows whether the webhook configuration is present and sends a test email with the exact error if it fails:
+Run this in the terminal. It shows the settings Laravel is really using, warns about the common mistakes, and sends a test email with the exact error if it fails:
 
 ```
+php artisan mail:test
 php artisan mail:test someone@example.com
 ```
 
@@ -74,31 +80,35 @@ While `APP_DEBUG=true`, the login and register pages also show what to fix. The 
 
 | What you see | What it means | Fix |
 |---|---|---|
-| Webhook configuration is missing | `GMAIL_WEBHOOK_URL` or `GMAIL_WEBHOOK_SECRET` is empty | Set both values in `.env`, then run `php artisan config:clear` |
-| The request fails | Apps Script did not accept the POST or returned an HTTP error | Confirm the deployment URL, POST handling, secret check, and Apps Script access permissions |
+| "Email sending is switched off" | `MAIL_MAILER` is `log` or missing, so nothing is really sent | Set `MAIL_MAILER=smtp`, then `php artisan config:clear` |
+| "Gmail is not set up yet" | `MAIL_USERNAME` / `MAIL_PASSWORD` are empty or still the examples | Fill them in with your Gmail and App Password |
+| "Gmail rejected the login" (535) | Wrong password. A normal Gmail password does not work | Create a Google App Password (needs 2-Step Verification). It has 16 characters |
+| Nothing happens or the page freezes | Port 587 is blocked or there is no internet | Check the connection, firewall and antivirus. Try `MAIL_PORT=465` with `MAIL_SCHEME=smtps` |
+| "could not verify the security certificate" | PHP on Windows has no certificate list | Set `openssl.cafile` in `php.ini`. For local testing only: `MAIL_VERIFY_PEER=false` |
 | The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
+| `.env` error about whitespace | The App Password has spaces and no quotes | Put it in quotes: `MAIL_PASSWORD="abcd efgh ijkl mnop"` |
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 
 ---
 
-## 3. Logging in
+## 3. Accounts and logging in
 
 | Who | How to get an account | Where you land after login |
 |---|---|---|
-| **Citizen** | Click   "Create an account" on the login page (`/register`) | My Dashboard (`/dashboard`) |
-| **SB member** | Created by an administrator or with the `php artisan sb:create` command. Their first sign-in requires an email code | Staff area (`/staff`) |
+| **Citizen** | Added to the Victoria masterlist by an administrator. Activate the account by email code and set a permanent password | My Dashboard (`/dashboard`) |
+| **SB member** | Register at `/staff/register`, verify the email code, and wait for administrator approval. An administrator can also create one with `php artisan sb:create` | Staff area (`/staff`) |
 | **Administrator** | Created by the seeder using the `ADMIN_EMAIL` value in `.env`; starter password: `admin` | Admin area (`/admin`) |
 
-- Change the admin password right away (Admin > Password settings). `admin` is only a starting password.
+- Change the admin password right away (Admin > Password settings). Use at least 8 characters with letters, numbers, and a symbol. `admin` is only a starting password.
 - Each side is closed to the others. If you open a page that belongs to another side, you are sent back to your own home page.
-- Nobody picks their own role. Everyone who registers is a citizen.
+- Users cannot choose their own role. Citizens are provisioned from the municipal masterlist; SB-member accounts require approval unless created directly by an administrator.
 
 **Creating a real SB member account** (run in the terminal, it asks for the password):
 ```
 php artisan sb:create "Juan Dela Cruz" juan@example.com
 ```
-The password needs 12+ characters with letters, numbers and a symbol. Later, SB accounts will be given through the office-request flow (not built yet).
+The password needs at least 8 characters with letters, numbers, and a symbol. This command creates an active SB-member account directly; use the registration page for email verification and administrator approval.
 
 ---
 
@@ -121,7 +131,7 @@ Good to know:
   - **Under Review**: sent, not reviewed yet
   - **Reviewed**: staff reviewed it
   - **Resolved**: marked as resolved
-- Analysis, ordinance matching, and staff review are **not built yet**. For now every concern stays "Under Review" and the Reviewed / Resolved counts stay at 0.
+- Concerns are analyzed and matched to eligible ordinances automatically after submission. The tracker shows the stages **Received**, **Analyzed**, **Matched** (when suggestions are found), and **Reviewed** after staff review. See section 7 for the matching rules.
 
 ---
 
@@ -134,7 +144,7 @@ Sign in at `/login`. You land on the **Community overview**.
 | Community overview | `/staff` | Totals, a map of Victoria with a pin per barangay, a chart by month and category, and a table per barangay. Filter by barangay, category and 3 or 6 months |
 | Concerns | `/staff/concerns` | Every concern. Search, and filter by category, status and barangay |
 | One concern | `/staff/concerns/{reference}` | The suggested ordinances (with a score bar), the concern next to the best-fitting section of the ordinance with the matching words highlighted, and the decision buttons |
-| Recurring issues | `/staff/recurring` | Problems reported in 2 or more different months in the same barangay. Flag them for review or for a new ordinance |
+| Recurring issues | `/staff/recurring` | Problems reported in the same barangay and category across multiple months. The default is 2 months and 1 report per month; administrators can adjust these thresholds in Settings |
 | Ordinances | `/staff/ordinances` | The ordinance list (search, category, status). Add a new ordinance with its keywords. Open one to read its text |
 | Barangay directory | `/staff/barangays` | Counts per barangay, and a page for each barangay with its concerns and ordinances |
 
@@ -165,16 +175,14 @@ Sign in at `/login`. You land on the **Community overview**.
 | Page | URL | What it does |
 |---|---|---|
 | Administration | `/admin` | Your account, your role, latest activity |
-| Password settings | `/admin/password` | Change your password (12+ characters, with a number and a symbol). Other devices get signed out |
+| Password settings | `/admin/password` | Change your password (8+ characters with letters, numbers, and a symbol). Other devices get signed out |
 | Audit trail / History | `/admin/audit` | Last 30 days of events, with a CSV download |
-| Accounts | `/admin/accounts` | See all accounts and remove them |
+| Accounts | `/admin/accounts` | Review accounts, edit account details, approve or decline SB-member registrations, activate/deactivate accounts, import citizens from CSV, and remove eligible accounts |
+| Settings | `/admin/settings` | Set the minimum recurring months and reports per month |
 
 What admins **cannot** do (on purpose):
-- Change anyone's role or make someone an administrator.
-- Add accounts or edit permissions.
+- Change existing account roles, grant permissions, or create another administrator.
 - Remove an administrator account.
-
-Roles will only be given through an **office request**. That part is not built yet.
 
 The two log tabs:
 - **Audit trail**: security things (password changed, account removed).
@@ -197,7 +205,7 @@ This is the "brain" that suggests which ordinances fit a concern. It uses simple
 - Score under **24** = not suggested.
 - **64 or more** = high confidence, **40 to 63** = medium, **24 to 39** = low.
 - The best 5 are kept, highest score first.
-- Ordinances with the status **Draft** are never suggested.
+- Only ordinances with the status **Active** are considered for matching. Other statuses, including Draft, are not suggested.
 - The score bar on the staff page is the score as a percentage of the best possible score (76).
 - Keywords also match word endings: `flood` finds "flooding", but `rain` does not find "train".
 
@@ -216,7 +224,7 @@ This is the "brain" that suggests which ordinances fit a concern. It uses simple
 1. `php artisan migrate`
 2. `php artisan db:seed` (seeds default data, sample ordinances, and the PDFs in the project-root `Ordinances/` folder)
 
-**Ordinance PDFs:** the folder seeder copies each PDF from `Ordinances/` into private storage and creates a database record using the number in its filename. When an official title is not available, the ordinance number is shown as the title instead of a metadata placeholder; other metadata remains pending verification. These imported records start as **Pending effectivity** and are not used for recommendations until their titles, categories, and keywords are verified. Keep the `Ordinances/` folder and its PDFs in the repository so a fresh clone can seed them. Running `php artisan db:seed --class=FolderOrdinanceSeeder` imports or refreshes the attached PDFs without overwriting existing ordinance metadata.
+**Ordinance PDFs:** the folder seeder copies each PDF from `Ordinances/` into private storage and creates a database record using the number in its filename. These imported records start as **Draft** with metadata pending verification, so they are not used for recommendations until their titles, categories, and keywords are verified. Keep the `Ordinances/` folder and its PDFs in the repository so a fresh clone can seed them. Running `php artisan db:seed --class=FolderOrdinanceSeeder` imports or refreshes the attached PDFs without overwriting existing ordinance metadata.
 
 **Demo ordinances:** the 5 sample ordinances are named "Demo Ordinance No. ..." and use sample text, not official records. They remain available for testing alongside the imported PDF records. (The very first placeholders, DEMO-001 to DEMO-005, are removed by the seeder.)
 
@@ -249,11 +257,10 @@ Every controller, model, and middleware has a short comment above each function 
 
 ---
 
-## 9. Not built yet
+## 9. Current limitations
 
-- Editing or deleting an ordinance (you can add and view them)
-- A sign-up / approval flow for SB members, and the office-request flow for giving roles
-- Marking a concern as **Resolved** (the dashboard shows the count, but nothing sets it yet)
-- The "Reports" and "Settings" pages and "Import ordinance" from the first design
-- Barangay officials (the tab is an empty list)
-- Email verification and password reset (nothing is emailed)
+- Deleting ordinances is not available. SB members can add and edit ordinances.
+- Ordinances can be loaded from the project-root `Ordinances/` folder with the seeder; there is no general-purpose ordinance import page.
+- There is no workflow that marks a concern as **Resolved** yet.
+- Recurring-issue analysis is monthly; it does not calculate weekly/yearly recurrence or unique-resident counts.
+- The barangay-officials list has no official records loaded.

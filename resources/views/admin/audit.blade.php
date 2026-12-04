@@ -1,4 +1,4 @@
-{{-- Audit trail / History page: a list of recent events with two tabs and a CSV download. --}}
+{{-- Audit trail / History page: a list of recent events with two tabs and a PDF report. --}}
 @extends('layouts.admin')
 @section('title', 'Audit trail & history')
 @section('heading', 'Audit trail & history')
@@ -17,7 +17,7 @@
             <h2>{{ $tab === 'audit' ? 'Recent activity' : 'Workspace history' }}</h2>
             <p class="muted small">{{ $tab === 'audit' ? 'Account security and permission changes.' : 'Sign-ins, exports and other general activity.' }}</p>
         </div>
-        <a class="btn" href="{{ route('admin.audit.export', ['tab' => $tab, 'q' => $filters['q'], 'user' => $filters['user']]) }}">Export CSV</a>
+        <a class="btn" href="{{ route('admin.audit.export', ['tab' => $tab, 'q' => $filters['q'], 'user' => $filters['user']]) }}" target="_blank" rel="noopener">View PDF</a>
     </div>
 
     <div class="row-split small audit-meta">

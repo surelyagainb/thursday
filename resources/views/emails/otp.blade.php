@@ -12,6 +12,8 @@
         <p style="line-height:1.6;margin:0 0 12px">
             @if(($purpose ?? '') === 'password_reset')
                 Use this 6-digit code to verify your identity and set a new password for your account.
+            @elseif(($purpose ?? '') === 'masterlist_activation')
+                Use this 6-digit code to activate your Municipal account and set your password.
             @else
                 Use this 6-digit code to verify your email address for your Municipal Staff registration. Your account will need admin approval.
             @endif

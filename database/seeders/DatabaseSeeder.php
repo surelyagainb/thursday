@@ -46,6 +46,8 @@ class DatabaseSeeder extends Seeder
                 'is_active'           => true,
                 'status'              => 'active',
                 'verified_at'         => now(),
+                'email_verified_at'   => now(),
+                'is_activated'        => true,
                 'password_changed_at' => now(),
             ])->save();
         } else {
@@ -53,10 +55,12 @@ class DatabaseSeeder extends Seeder
                 'username' => $admin->username ?: 'admin',
                 'email' => env('ADMIN_EMAIL', $admin->email ?: 'admin@victoria.test'),
                 'verified_at' => $admin->verified_at ?: now(),
+                'email_verified_at' => $admin->email_verified_at ?: now(),
+                'is_activated' => true,
             ])->save();
         }
 
-        // SB members and citizens are created by registration or through the admin account form.
+        // SB members and citizens are provisioned through the admin account form.
 
         // Remove obsolete placeholder ordinances.
         $this->call(DemoOrdinanceSeeder::class);

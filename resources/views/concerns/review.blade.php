@@ -15,7 +15,9 @@
     </div>
     <div class="review-report-body">
       <div class="review-report-details">
-        <div class="sub review-original-label">Original concern</div>
+        <div class="sub review-original-label">Concern title</div>
+        <h3 class="review-concern-title">{{ $draft['title'] ?? 'Concern report' }}</h3>
+        <div class="sub review-original-label">Description</div>
         <div class="quote">{{ $draft['concern'] }}</div>
 
         <div class="review-report-meta">

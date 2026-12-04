@@ -17,8 +17,24 @@
     </div>
   </div>
   <dl class="account-profile-details">
+    @unless($user->isAdmin())
+      <div>
+        <dt>{{ $user->isSbMember() ? 'Employee / Official ID' : 'Citizen ID Number' }}</dt>
+        <dd>{{ $user->id_number ?: 'Not assigned' }}</dd>
+      </div>
+    @endunless
     <div><dt>Username</dt><dd>{{ $user->username ?: 'Not set' }}</dd></div>
     <div><dt>Email</dt><dd>{{ $user->email ?: 'Not set' }}</dd></div>
+    @unless($user->isAdmin())
+      <div>
+        <dt>Birthdate</dt>
+        <dd>{{ $user->birthdate ? \Carbon\Carbon::parse($user->birthdate)->format('F d, Y') : 'Not set' }}</dd>
+      </div>
+      <div>
+        <dt>Registered Barangay</dt>
+        <dd>{{ $user->barangay?->name ?: ($user->isSbMember() ? 'Municipality-Wide (SB / Staff)' : 'Not assigned') }}</dd>
+      </div>
+    @endunless
     @if($user->role === 'citizen')
       <div><dt>PhilSys Number (PSN)</dt><dd>{{ $user->psn ?: 'Not set' }}</dd></div>
     @endif

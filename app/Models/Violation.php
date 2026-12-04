@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+/** A manual case or user strike in the shared violation archive. */
+class Violation extends Model
+{
+    public const STATUSES = ['open', 'resolved', 'dismissed'];
+
+    protected $fillable = [
+        'reference', 'barangay', 'category', 'description', 'occurred_at', 'status', 'created_by', 'updated_by',
+        'user_id', 'concern_id', 'recorded_by', 'reason', 'remarks', 'action_taken', 'cleared_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'occurred_at' => 'date',
+            'cleared_at' => 'datetime',
+        ];
+    }
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function concern()
+    {
+        return $this->belongsTo(Concern::class);
+    }
+
+    public function recorder()
+    {
+        return $this->belongsTo(User::class, 'recorded_by');
+    }
+}

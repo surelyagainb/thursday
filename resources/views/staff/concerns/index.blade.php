@@ -1,19 +1,14 @@
 {{-- All concerns with search, status, barangay and category filters. --}}
 @extends('layouts.staff')
-@section('title', 'Concerns')
-@section('crumb', 'Concerns')
+@section('title', 'Assigned Concerns')
+@section('heading', 'Assigned Concerns')
+@section('lead', 'Review and track every concern submitted by citizens.')
+@section('crumb', 'Assigned Concerns')
 
 @section('content')
 @php $cats = config('concerns.categories'); @endphp
-<div class="page-head">
-  <div>
-    <h1>Concerns</h1>
-    <p>Every concern sent by citizens, including new ones from the public form.</p>
-  </div>
-  <div class="muted small">{{ $concerns->total() }} of {{ $total }} concerns</div>
-</div>
 
-<form class="filters card" method="GET" action="{{ route('staff.concerns.index') }}">
+<form class="filters sb-filter-bar card" method="GET" action="{{ route('staff.concerns.index') }}">
   <div><label for="fq">Search</label><input type="search" id="fq" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Reference, keyword or barangay"></div>
   <div><label for="fc">Category</label>
     <select id="fc" name="category"><option value="">All categories</option>
@@ -31,23 +26,39 @@
 </form>
 
 <section class="card flush">
+  <div class="table-card-header">
+    <h2>Assigned concerns</h2>
+    <p class="muted small">Showing {{ $concerns->firstItem() ?? 0 }}–{{ $concerns->lastItem() ?? 0 }} of {{ $concerns->total() }} records</p>
+  </div>
   <div class="table-wrap">
-    <table class="table" data-sortable>
+    <table class="table concern-list-table assigned-concerns-table" data-sortable>
       <caption>Community concerns</caption>
-      <thead><tr><th scope="col" data-sort-type="text">Reference</th><th scope="col" data-sort-type="text">Concern</th><th scope="col" data-sort-type="text">Barangay</th><th scope="col" data-sort-type="text">Categories</th><th scope="col" data-sort-type="text">Status</th><th scope="col" data-sort-type="date">Submitted</th></tr></thead>
+      <colgroup><col style="width:18%"><col style="width:37%"><col style="width:18%"><col style="width:14%"><col style="width:13%"></colgroup>
+      <thead><tr><th scope="col" data-sort-type="text">REFERENCE &amp; DATE</th><th scope="col" data-sort-type="text">CONCERN &amp; CATEGORY</th><th scope="col" data-sort-type="text">LOCATION</th><th scope="col" data-sort-type="text">STATUS</th><th scope="col">ACTION</th></tr></thead>
       <tbody>
       @forelse($concerns as $c)
-        @php [$label, $cls] = $c->staffStatus(); @endphp
+        @php
+          $categoryLabels = collect($c->categoryKeys())->map(fn ($key) => $cats[$key]['label'] ?? ucfirst($key))->implode(' · ');
+          $status = $c->staffStatus();
+        @endphp
         <tr class="clickable" data-href="{{ route('staff.concerns.show', $c) }}">
-          <td data-label="Reference" data-sort="{{ $c->reference }}"><b>{{ $c->reference }}</b></td>
-          <td data-label="Concern" data-sort="{{ $c->description }}">{{ \Illuminate\Support\Str::limit($c->description, 110) }}</td>
-          <td data-label="Barangay" data-sort="{{ $c->barangay }}">{{ $c->barangay }}</td>
-          <td data-label="Categories"><div class="chips">@foreach($c->categoryKeys() as $k)<span class="chip {{ $cats[$k]['cls'] }}">{{ $cats[$k]['label'] }}</span>@endforeach</div></td>
-          <td data-label="Status" data-sort="{{ $label }}"><span class="badge {{ $cls }}">{{ $label }}</span></td>
-          <td data-label="Submitted" data-sort="{{ $c->submitted_at->toIso8601String() }}">{{ $c->submitted_at->format('j M Y') }}</td>
+          <td data-label="REFERENCE &amp; DATE" data-sort="{{ $c->reference }}">
+            <span class="concern-list-reference">{{ $c->reference }}</span>
+            <span class="concern-list-date">{{ $c->submitted_at->format('j M Y') }}</span>
+          </td>
+          <td data-label="CONCERN &amp; CATEGORY" data-sort="{{ $c->description }}">
+            <span class="concern-list-description">{{ \Illuminate\Support\Str::limit($c->description, 180) }}</span>
+            <span class="concern-category-tag" title="{{ $categoryLabels }}">{{ $categoryLabels }}</span>
+          </td>
+          <td data-label="LOCATION" data-sort="{{ $c->barangay }}">
+            <span class="concern-list-location">{{ $c->barangay }}</span>
+            <span class="concern-list-reporter">Reporter: {{ $c->registered_barangay ?: ($c->user?->barangay?->name ?: 'Not recorded') }}</span>
+          </td>
+          <td class="concern-list-status" data-label="STATUS" data-sort="{{ $status[0] }}"><span class="badge table-status-badge {{ $status[1] }}">{{ $status[0] }}</span></td>
+          <td class="concern-list-action" data-label="ACTION"><a class="concern-review-link" href="{{ route('staff.concerns.show', $c) }}">Review <span aria-hidden="true">›</span></a></td>
         </tr>
       @empty
-        <tr><td colspan="6" class="empty">No concerns match your filters.</td></tr>
+        <tr><td colspan="5" class="empty">No concerns match your filters.</td></tr>
       @endforelse
       </tbody>
     </table>

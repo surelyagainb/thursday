@@ -5,9 +5,27 @@
 @php
     $v = fn ($key) => old($key, $draft[$key] ?? '');
     $cats = config('concerns.categories');
+    $submissionAlert = match (true) {
+        $permanentlyBlocked => [
+            'title' => 'Account Blocked / Suspended (Strike 3 of 3)',
+            'message' => 'Submission privileges are permanently blocked pending Municipal Admin review.',
+            'class' => 'submission-alert--blocked',
+        ],
+        $accountSuspended => [
+            'title' => 'Account suspended',
+            'message' => 'Your account is suspended and cannot submit concerns. Contact Municipal Admin for assistance.',
+            'class' => 'submission-alert--blocked',
+        ],
+        $submissionSuspendedUntil !== null => [
+            'title' => 'Submission suspension active (Strike 2 of 3)',
+            'message' => 'Your account is temporarily restricted from submitting new concerns until '.$submissionSuspendedUntil->format('M j, Y').' at '.$submissionSuspendedUntil->format('g:i A').' due to repeated policy violations. Further violations will result in a permanent account block.',
+            'class' => 'submission-alert--suspension',
+        ],
+        default => null,
+    };
 @endphp
 <h1>A better Victoria starts with you.</h1>
-<p class="lead">Report a local concern. Help the municipality connect community needs with the right ordinances. You can submit up to 10 concerns per day.</p>
+<p class="lead">Report a local concern. Help the municipality connect community needs with the right ordinances. You can submit up to 3 concerns in any 24-hour period.</p>
 
 <div class="grid concern-layout">
   <form class="card concern-form" id="form" method="POST" action="{{ route('concerns.preview') }}" enctype="multipart/form-data" novalidate>
@@ -15,13 +33,36 @@
     <div class="card-head"><h2>Submit a concern</h2><span class="pill">Step 1 of 2</span></div>
     <p class="sub">Tell us what happened. You can review everything before submitting.</p>
 
+    @if($submissionAlert)
+      <div class="submission-alert {{ $submissionAlert['class'] }}" role="alert">
+        <svg class="submission-alert-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 2.8 19a1.2 1.2 0 0 0 1 1.8h16.4a1.2 1.2 0 0 0 1-1.8L12 3Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v4m0 3h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <div>
+          <strong>{{ $submissionAlert['title'] }}</strong>
+          <p>{{ $submissionAlert['message'] }}</p>
+        </div>
+      </div>
+    @elseif($cooldownEndsAt)
+      <div class="callout amber" role="status"><b>Submission cooldown active.</b> You can submit again at {{ $cooldownEndsAt->format('h:i A') }}.</div>
+    @elseif($remainingToday === 0)
+      <div class="callout amber" role="status"><b>Daily limit reached.</b> You have {{ $remainingToday }} of 3 left today; try again after an earlier submission leaves the 24-hour window.</div>
+    @else
+      <div class="notice" role="status">You have {{ $remainingToday }} of 3 left today. Describe your concern in at least 20 characters.</div>
+    @endif
+
     <div class="concern-form-grid">
+      <fieldset class="concern-form-fields" @disabled($submissionLocked)>
       <div class="concern-form-column concern-form-left">
+        <div class="concern-form-field">
+          <label class="field" for="concernTitle">Concern title *</label>
+          <input id="concernTitle" name="title" maxlength="120" value="{{ $v('title') }}" placeholder="E.g., Severe Street Flooding" required>
+          <div class="hint">Use a short title that summarizes the issue.</div>
+          @error('title')<div class="error show" role="alert">{{ $message }}</div>@enderror
+        </div>
         <div class="concern-form-field concern-description-field">
           <label class="field" for="concern">Describe your concern *</label>
-          <textarea id="concern" name="concern" maxlength="2000" class="{{ $errors->has('concern') ? 'invalid' : '' }}" placeholder="What happened, where, and when?">{{ $v('concern') }}</textarea>
-          <div class="hint">Reminder: Write in English only. Include what happened, where, and when.</div>
-          <div class="counter"><span id="count">0</span> / 2,000 characters</div>
+          <textarea id="concern" name="concern" minlength="20" maxlength="2000" required class="{{ $errors->has('concern') ? 'invalid' : '' }}" placeholder="What happened, where, and when?">{{ $v('concern') }}</textarea>
+          <div class="hint">Reminder: Write in English only. Include what happened, where, and when (at least 20 characters).</div>
+          <div class="counter"><span id="count">0</span> / 2000</div>
           @error('concern')<div class="error show">{{ $message }}</div>@enderror
         </div>
 
@@ -52,13 +93,14 @@
           <div class="hint" id="photoScan" aria-live="polite"></div>
         </div>
       </div>
-
       <div class="concern-form-column concern-form-right">
         <section class="concern-location-card" aria-labelledby="locationMapTitle">
           <div class="location-map-heading">
             <h3 id="locationMapTitle">Pin Location on Map</h3>
             <button type="button" class="btn location-current-btn" id="useCurrentLocation">Use my current location</button>
           </div>
+          <p class="hint">Your registered barangay: <strong>{{ $registeredBarangay ?: 'Not assigned' }}</strong>. It will be recorded with your concern.</p>
+          @error('registered_barangay')<div class="error show" role="alert">{{ $message }}</div>@enderror
           <p class="hint location-map-message" id="locationMessage" aria-live="polite">Select a barangay to center the map and set a starting pin, then click or drag the pin to the exact location inside Victoria.</p>
           <div id="locationMap" class="location-map" role="application" aria-label="Map of Victoria. Place or drag the pin only inside the municipal boundary." data-barangay-coordinates='@json(config("concerns.barangay_coordinates"))' data-victoria-boundary='@json(config("concerns.victoria_boundary"))'></div>
           <input type="hidden" id="latitude" name="latitude" value="{{ $v('latitude') }}">
@@ -82,10 +124,23 @@
           </div>
         </section>
       </div>
+      </fieldset>
 
       <div class="concern-form-bottom">
         <div class="actions">
-          <button type="submit" class="btn primary">Review concern &rarr;</button>
+          @if($submissionLocked)
+            <button type="submit" class="btn primary" disabled>
+              @if($submissionSuspendedUntil && ! $accountSuspended)
+                Submissions Locked Until {{ $submissionSuspendedUntil->format('M j, Y') }}
+              @elseif($permanentlyBlocked)
+                Submissions Permanently Locked
+              @else
+                Submissions Locked - Contact Municipal Admin
+              @endif
+            </button>
+          @else
+            <button type="submit" class="btn primary" {{ $submissionsBlocked ? 'disabled' : '' }}>Review concern &rarr;</button>
+          @endif
           <button type="submit" class="btn" form="clear-form">Clear form</button>
         </div>
       </div>
@@ -151,7 +206,8 @@ document.addEventListener("click", closeMenu);
 
 $("concern").addEventListener("input", ()=>{
   const length=$("concern").value.length;
-  $("count").textContent = length.toLocaleString();
+  $("count").textContent = length;
+  $("count").style.color = length >= 20 ? "#15803D" : "#B45309";
   if(length>=1800&&length<2000) window.UI?.announce("Concern text is at 90 percent of the character limit.");
   if(length>=2000) window.UI?.announce("Concern text has reached 2,000 characters.");
   detect(); render();
@@ -175,6 +231,7 @@ $("photo").addEventListener("change", e=>{
     };
     reader.readAsArrayBuffer(f);
   }
+
   const preview = $("photoPreview");
   const image = $("photoImage");
   if(f && f.size > 5*1024*1024){ alert("Photo must be 5 MB or smaller."); e.target.value = ""; return; }
@@ -188,7 +245,9 @@ $("photo").addEventListener("change", e=>{
     preview.hidden = false;
   }
 });
-$("count").textContent = $("concern").value.length.toLocaleString();
+$("count").textContent = $("concern").value.length;
+$("count").style.color = $("concern").value.length >= 20 ? "#15803D" : "#B45309";
 render();
 </script>
+
 @endpush

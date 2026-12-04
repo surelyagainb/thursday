@@ -40,6 +40,7 @@
 <div class="two">
   <section class="card">
     <h2>What you submitted</h2>
+    <h3>{{ $concern->title ?: 'Concern report' }}</h3>
     <div class="quote" style="border:0;padding:0;font-size:17px;margin:12px 0 8px">“{{ $concern->description }}”</div>
     <div class="meta">{{ $concern->barangay }}{{ $concern->location ? ' • '.$concern->location : '' }}</div>
     <div class="meta">Approximate location: {{ $concern->latitude && $concern->longitude ? number_format($concern->latitude,4).', '.number_format($concern->longitude,4) : 'Not provided' }}</div>

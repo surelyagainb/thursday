@@ -32,8 +32,8 @@ class AdminActionableNotifications
                 ->get(['id', 'name', 'created_at'])
                 ->each(function (User $member) use ($items) {
                     $items->push([
-                        'title' => 'SB member awaiting approval',
-                        'message' => $member->name.' is waiting for account approval.',
+                        'title' => 'SB member awaiting email activation',
+                        'message' => $member->name.' must complete first-time email activation before signing in.',
                         'created_at' => $member->created_at,
                         'read_at' => null,
                         'link' => route('admin.members.index', ['role' => 'sb_member', 'status' => 'pending']),

@@ -1,7 +1,13 @@
 {{-- Ordinance register: search, filters, the list, and a pop-up form to add a new ordinance. --}}
 @extends('layouts.staff')
-@section('title', 'Ordinance Management')
-@section('crumb', 'Ordinance management')
+@section('title', auth()->user()->isEnvironmentCommitteeMember() ? 'Environmental Ordinances' : 'Ordinances')
+@section('heading', auth()->user()->isEnvironmentCommitteeMember() ? 'Environmental Ordinances' : 'Ordinances')
+@section('lead', 'All SB members can upload ordinances and review system-generated recommendations across every category.')
+@section('crumb', auth()->user()->isEnvironmentCommitteeMember() ? 'Environmental Ordinances' : 'Ordinances')
+
+@section('heading-actions')
+  <button class="btn primary" type="button" data-open="newOrd">+ New ordinance</button>
+@endsection
 
 @section('content')
 @php
@@ -9,19 +15,11 @@
   $publisherError = $errors->first('published_by') ?: $errors->first('published_by.*');
   $selectedPublishers = collect(old('published_by', [auth()->id()]))->map(fn ($id) => (string) $id)->all();
 @endphp
-<div class="page-head">
-  <div>
-    <h1>Ordinance management</h1>
-    <p>All SB members can upload ordinances and review system-generated recommendations across every category.</p>
-  </div>
-  <div class="row gap"><button class="btn primary" type="button" data-open="newOrd">+ New ordinance</button></div>
-</div>
-
 @if(\App\Models\Ordinance::where('number', 'like', 'Demo Ordinance%')->exists())
   <div class="callout amber mb"><b>Demo data</b>Ordinances named "Demo Ordinance" are sample text for testing. They are not official records of the municipality.</div>
 @endif
 
-<form class="filters card ordinance-standard-filters" method="GET" action="{{ route('staff.ordinances.index') }}">
+<form class="filters sb-filter-bar card ordinance-standard-filters" method="GET" action="{{ route('staff.ordinances.index') }}">
   <div><label for="fq">Search</label><input type="search" id="fq" name="q" value="{{ $filters['q'] }}" placeholder="Number or title"></div>
   <div><label for="fy">Fiscal year</label>
     <select id="fy" name="fiscal_year"><option value="">All fiscal years</option>
@@ -43,8 +41,8 @@
 </form>
 
 <section class="card flush mb">
-  <div class="ordinance-register-heading"><h2>Ordinance register</h2><p class="muted small">Showing {{ $ordinances->firstItem() ?? 0 }}–{{ $ordinances->lastItem() ?? 0 }} of {{ $ordinances->total() }} ordinances</p></div>
-  <div class="table-wrap">
+  <div class="table-card-header ordinance-register-heading"><h2>Ordinance register</h2><p class="muted small">Showing <strong>{{ $ordinances->firstItem() ?? 0 }}–{{ $ordinances->lastItem() ?? 0 }}</strong> of <strong>{{ $ordinances->total() }}</strong> ordinances</p></div>
+  <div class="table-wrap ordinance-register-wrap">
     <table class="table ordinance-register-table">
       <colgroup>
         <col class="ordinance-number-column">
@@ -52,16 +50,18 @@
         <col class="ordinance-year-column">
         <col class="ordinance-category-column">
         <col class="ordinance-status-column">
+        <col class="ordinance-action-column">
       </colgroup>
-      <thead><tr><th>Ordinance no.</th><th>Title</th><th>Fiscal year</th><th>Category</th><th>Status</th></tr></thead>
+      <thead><tr><th class="ordinance-number-cell">Ordinance no.</th><th>Title</th><th>Fiscal year</th><th>Category</th><th class="ordinance-status-heading">Status</th><th class="ordinance-action-heading">Action</th></tr></thead>
       <tbody>
       @forelse($ordinances as $o)
-        <tr class="clickable" data-href="{{ route('staff.ordinances.show', $o) }}"><td><b>{{ $o->number }}</b></td><td><div class="ordinance-register-title">{{ $o->title }}</div></td>
+        <tr class="clickable" data-href="{{ route('staff.ordinances.show', $o) }}"><td class="ordinance-number-cell"><b>{{ $o->number }}</b></td><td><div class="ordinance-register-title">{{ $o->title }}</div></td>
           <td>{{ $o->enacted_on?->format('Y') ?? 'Not recorded' }}</td>
           <td><div class="chips"><span class="chip {{ $cats[$o->category]['cls'] ?? 'other' }}">{{ $cats[$o->category]['label'] ?? $o->category }}</span></div></td>
-          <td><span class="badge {{ $o->statusClass() }}">{{ $o->status }}</span></td></tr>
+          <td class="ordinance-status-cell"><span class="badge table-status-badge {{ $o->statusClass() }}{{ $o->status === 'Pending effectivity' ? ' is-pending-effectivity' : '' }}">{{ $o->status }}</span></td>
+          <td class="ordinance-action-cell"><a href="{{ route('staff.ordinances.show', $o) }}" aria-label="View ordinance {{ $o->number }}">View</a></td></tr>
       @empty
-        <tr><td colspan="5" class="empty">No ordinances match your filters.</td></tr>
+        <tr><td colspan="6" class="empty">No ordinances match your filters.</td></tr>
       @endforelse
       </tbody>
     </table>

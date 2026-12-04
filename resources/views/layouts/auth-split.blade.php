@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="{{ asset('css/legal.css') }}">
     @stack('styles')
 </head>
-<body class="split-auth-body">
+<body class="split-auth-body @yield('auth-body-class')">
 <div class="split-auth-shell">
     <aside class="split-auth-aside" style="--hero-bg: url('{{ asset('images/auth-side-panel.jpg') }}')">
         <div class="split-aside-brand">
@@ -35,13 +35,11 @@
             @yield('content')
         </div>
 
-        @unless(request()->routeIs('register', 'staff.register'))
-            <footer class="split-auth-footer">
-                <a href="{{ route('privacy.show') }}" data-legal-dialog="privacy-dialog">Privacy policy</a>
-                <span aria-hidden="true">•</span>
-                <a href="{{ route('terms.show') }}" data-legal-dialog="terms-dialog">Terms of use</a>
-            </footer>
-        @endunless
+        <footer class="split-auth-footer">
+            <a href="{{ route('privacy.show') }}" data-legal-dialog="privacy-dialog">Privacy policy</a>
+            <span aria-hidden="true">•</span>
+            <a href="{{ route('terms.show') }}" data-legal-dialog="terms-dialog">Terms of use</a>
+        </footer>
     </main>
 </div>
 @include('partials.legal-dialogs')

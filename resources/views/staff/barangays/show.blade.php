@@ -6,10 +6,6 @@
 @section('content')
 @php
     $cats = config('concerns.categories');
-    $row = function ($c) use ($cats) {
-        [$l, $k] = $c->staffStatus();
-        return [$l, $k, $cats[$c->categoryKeys()[0]]];
-    };
 @endphp
 <x-back-link :href="route('staff.barangays.index')" label="Back to barangay directory" />
 <div class="page-head"><div><h1>{{ $name }}</h1><p>{{ $total }} concerns recorded • {{ $matched }} matched • {{ $unmatched }} unmatched</p></div></div>
@@ -48,17 +44,19 @@
     </div>
     <section class="card flush">
       <div style="padding:16px 18px 6px"><h2>Concerns linked to {{ $name }}</h2><p class="muted small">Newest first.</p></div>
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>Reference</th><th>Concern</th><th>Category</th><th>Status</th><th>Date</th><th></th></tr></thead>
+      <div class="table-wrap"><table class="table concern-list-table">
+        <colgroup><col style="width:22%"><col style="width:53%"><col style="width:25%"></colgroup>
+        <thead><tr><th>REFERENCE &amp; DATE</th><th>CONCERN &amp; CATEGORY</th><th>LOCATION</th></tr></thead>
         <tbody>
         @forelse($overview as $c)
-          @php [$l, $k, $cat] = $row($c); @endphp
-          <tr><td><b>{{ $c->reference }}</b></td><td>{{ \Illuminate\Support\Str::limit($c->description, 90) }}</td>
-            <td><div class="chips"><span class="chip {{ $cat['cls'] }}">{{ $cat['label'] }}</span></div></td>
-            <td><span class="badge {{ $k }}">{{ $l }}</span></td><td>{{ $c->submitted_at->format('j M Y') }}</td>
-            <td><a href="{{ route('staff.concerns.show', $c) }}">View</a></td></tr>
+          @php($categoryLabels = collect($c->categoryKeys())->map(fn ($key) => $cats[$key]['label'] ?? ucfirst($key))->implode(' · '))
+          <tr class="clickable" data-href="{{ route('staff.concerns.show', $c) }}">
+            <td><span class="concern-list-reference">{{ $c->reference }}</span><span class="concern-list-date">{{ $c->submitted_at->format('j M Y') }}</span></td>
+            <td><span class="concern-list-description">{{ \Illuminate\Support\Str::limit($c->description, 180) }}</span><span class="concern-category-tag" title="{{ $categoryLabels }}">{{ $categoryLabels }}</span></td>
+            <td><span class="concern-list-location">{{ $c->barangay }}</span><span class="concern-list-reporter">Reporter: {{ $c->registered_barangay ?: ($c->user?->barangay?->name ?: 'Not recorded') }}</span></td>
+          </tr>
         @empty
-          <tr><td colspan="6" class="empty">No concerns to show.</td></tr>
+          <tr><td colspan="3" class="empty">No concerns to show.</td></tr>
         @endforelse
         </tbody></table></div>
       @include('partials.pager', ['p' => $overview])
@@ -76,17 +74,19 @@
       <div class="btns"><button class="btn primary" type="submit">Filter</button><a class="btn" href="{{ route('staff.barangays.show', [$name, 'tab' => 'co']) }}">Reset</a></div>
     </form>
     <section class="card flush">
-      <div class="table-wrap"><table class="table">
-        <thead><tr><th>Reference</th><th>Concern</th><th>Category</th><th>Status</th><th>Date</th><th></th></tr></thead>
+      <div class="table-wrap"><table class="table concern-list-table">
+        <colgroup><col style="width:22%"><col style="width:53%"><col style="width:25%"></colgroup>
+        <thead><tr><th>REFERENCE &amp; DATE</th><th>CONCERN &amp; CATEGORY</th><th>LOCATION</th></tr></thead>
         <tbody>
         @forelse($concerns as $c)
-          @php [$l, $k, $cat] = $row($c); @endphp
-          <tr><td><b>{{ $c->reference }}</b></td><td>{{ \Illuminate\Support\Str::limit($c->description, 90) }}</td>
-            <td><div class="chips"><span class="chip {{ $cat['cls'] }}">{{ $cat['label'] }}</span></div></td>
-            <td><span class="badge {{ $k }}">{{ $l }}</span></td><td>{{ $c->submitted_at->format('j M Y') }}</td>
-            <td><a href="{{ route('staff.concerns.show', $c) }}">View</a></td></tr>
+          @php($categoryLabels = collect($c->categoryKeys())->map(fn ($key) => $cats[$key]['label'] ?? ucfirst($key))->implode(' · '))
+          <tr class="clickable" data-href="{{ route('staff.concerns.show', $c) }}">
+            <td><span class="concern-list-reference">{{ $c->reference }}</span><span class="concern-list-date">{{ $c->submitted_at->format('j M Y') }}</span></td>
+            <td><span class="concern-list-description">{{ \Illuminate\Support\Str::limit($c->description, 180) }}</span><span class="concern-category-tag" title="{{ $categoryLabels }}">{{ $categoryLabels }}</span></td>
+            <td><span class="concern-list-location">{{ $c->barangay }}</span><span class="concern-list-reporter">Reporter: {{ $c->registered_barangay ?: ($c->user?->barangay?->name ?: 'Not recorded') }}</span></td>
+          </tr>
         @empty
-          <tr><td colspan="6" class="empty">No concerns to show.</td></tr>
+          <tr><td colspan="3" class="empty">No concerns to show.</td></tr>
         @endforelse
         </tbody></table></div>
       @include('partials.pager', ['p' => $concerns])

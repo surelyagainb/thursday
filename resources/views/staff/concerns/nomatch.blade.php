@@ -1,83 +1,69 @@
 {{-- A concern with no suggested ordinance: link one by hand, flag a new ordinance, or mark it unmatched. --}}
 @extends('layouts.staff')
-@section('title', 'No Ordinance Found')
-@section('crumb', 'No ordinance found')
+@section('title', 'Concern Details')
+@section('heading', $concern->reference)
+@section('lead', 'Review concern information, supporting evidence, ordinance matches, and decision history.')
+@section('crumb', 'Concern detail')
 
 @section('content')
 @php
-    $cats = config('concerns.categories');
-    [$label, $cls] = $concern->staffStatus();
-    $primaryReviewers = $concern->primaryReviewers();
     $isEnvironmentConcern = $concern->isEnvironmentRelated();
     $isEnvironmentCommitteeMember = auth()->user()->isEnvironmentCommitteeMember();
     $canDecide = ! $isEnvironmentConcern || $isEnvironmentCommitteeMember;
+    $decided = in_array($concern->decision, ['confirmed', 'rejected'], true);
 @endphp
-<x-back-link :href="route('staff.concerns.index')" label="Back to all concerns" />
+<div class="staff-concern-detail-layout">
+  <div class="staff-concern-main-column">
+    @include('staff.concerns.partials.detail-overview', [
+        'concern' => $concern,
+        'photoAvailable' => $photoAvailable,
+    ])
+    <div class="staff-concern-tabs" data-tabs data-initial="ordinances">
+      <div class="tabs" role="tablist" aria-label="Concern review sections">
+        <button type="button" data-tab="ordinances" role="tab" aria-controls="concern-ordinances" aria-selected="true">Ordinances</button>
+        <button type="button" data-tab="decision" role="tab" aria-controls="concern-decision" aria-selected="false">Decision &amp; Activity Timeline</button>
+      </div>
+      <section class="card staff-detail-card" data-panel="ordinances" id="concern-ordinances" role="tabpanel">
+        <h2>Ordinances</h2>
+        <p class="staff-detail-no-match">No matching ordinances were found.</p>
+        <p class="muted small">No ordinance in the current library matched this concern.</p>
+      </section>
+      <div data-panel="decision" id="concern-decision" role="tabpanel" hidden>
+        <section class="card staff-detail-card">
+          <h2>Concern decision</h2>
+          @if($concern->reviewed_at)
+            <div class="callout {{ in_array($concern->decision, ['unmatched', 'rejected'], true) ? 'red' : 'green' }} mt"><b>{{ $concern->decision === 'unmatched' ? 'Marked as unmatched' : ($concern->decision === 'rejected' ? 'Concern disapproved' : 'Ordinance linked manually') }}</b>
+              {{ $concern->matchedOrdinance ? $concern->matchedOrdinance->title.' • ' : '' }}{{ $concern->reviewed_at->format('j M Y, h:i A') }}
+              @if($concern->rejection_reason)<br><b>Reason:</b> {{ $concern->rejection_reason }}@endif
+            </div>
+          @endif
+          @if($concern->suggest_new)
+            <div class="callout mt"><b>Suggested for a new ordinance</b>This concern is flagged for the Sangguniang Bayan.</div>
+          @endif
 
-<section class="card mb">
-  <div class="row between">
-    <div><div class="eyebrow">Concern reference</div><h1 class="refnum">{{ $concern->reference }}</h1></div>
-    <div class="row gap"><span class="badge {{ $cls }}">{{ $label }}</span></div>
+          @if($canDecide && ! $decided)
+            <div class="staff-detail-actions">
+              @unless($isEnvironmentConcern)
+                <form class="inline-form" method="POST" action="{{ route('staff.concerns.suggest', $concern) }}">@csrf<button class="btn primary" type="submit">Suggest new ordinance</button></form>
+              @endunless
+              <button class="btn primary" type="button" data-open="link">{{ $isEnvironmentConcern ? 'Approve concern' : 'Manually link ordinance' }}</button>
+              <button class="btn staff-detail-disapprove" type="button" data-open="{{ $isEnvironmentConcern ? 'disapproveConcern' : 'unmatchedConcern' }}">{{ $isEnvironmentConcern ? 'Disapprove concern' : 'Mark as unmatched' }}</button>
+            </div>
+          @elseif(! $canDecide)
+            <p class="muted mt">This concern can be viewed but not edited from your account.</p>
+          @else
+            <p class="muted mt">This concern has already been reviewed.</p>
+          @endif
+        </section>
+        <section class="card staff-detail-card staff-detail-timeline">
+          <h2>Activity Timeline</h2>
+          <div class="staff-activity-timeline">@include('partials.timeline', ['concern' => $concern])</div>
+        </section>
+      </div>
+    </div>
   </div>
-  <p class="quote">“{{ $concern->description }}”</p>
-  <div class="meta-row"><span>Submitted {{ $concern->submitted_at->format('j M Y, h:i A') }}</span><span>•</span><span>{{ $concern->barangay }}{{ $concern->location ? ' • '.$concern->location : '' }}</span></div>
-  @if($concern->user?->psn)
-    <div class="meta-row"><span>Citizen PSN {{ $concern->user->maskedPsn() }}</span></div>
-  @endif
-  <div class="chips">@foreach($concern->categoryKeys() as $k)<span class="chip {{ $cats[$k]['cls'] }}">{{ $cats[$k]['label'] }}</span>@endforeach</div>
-  @if($primaryReviewers)
-    <div class="concern-primary-reviewers">
-      <div class="eyebrow">Primary reviewers</div>
-      <div class="chips">@foreach($primaryReviewers as $reviewer)<span class="chip">{{ $reviewer }}</span>@endforeach</div>
-    </div>
-  @endif
-  @if($isEnvironmentConcern)
-    <div class="callout {{ $canDecide ? 'green' : 'amber' }} mt">
-      @if($canDecide)
-        You are assigned to the Environment Committee and may approve or disapprove this concern.
-      @else
-        View only: only SB members assigned to the Environment Committee may approve or disapprove Environment-sector concerns.
-      @endif
-    </div>
-  @endif
-</section>
-
-<section class="card mb">
-  <h2>No ordinance found</h2>
-  <p class="muted">None of the ordinances on file matched the category or words in this concern. That can mean the topic is not covered yet, or the citizen used different words.</p>
-
-  @if($concern->reviewed_at)
-    <div class="callout green mt"><b>{{ $concern->decision === 'unmatched' ? 'Marked as unmatched' : 'Ordinance linked manually' }}</b>
-      {{ $concern->matchedOrdinance ? $concern->matchedOrdinance->title.' • ' : '' }}{{ $concern->reviewed_at->format('j M Y, h:i A') }}
-      @if($concern->rejection_reason)<br><b>Reason:</b> {{ $concern->rejection_reason }}@endif
-    </div>
-  @endif
-  @if($concern->suggest_new)
-    <div class="callout mt"><b>Suggested for a new ordinance</b>This concern is flagged for the Sangguniang Bayan.</div>
-  @endif
-
-  <div class="callout amber mt"><b>Recommended next steps</b>
-    @if($isEnvironmentConcern)
-      Read the concern again and check the ordinance list for a related topic. An SB member assigned to the Environment Committee may approve it by linking an ordinance or disapprove it with a written reason.
-    @else
-      Read the concern again and check the ordinance list for a related topic. If nothing applies, flag it as a possible new ordinance or mark it as unmatched.
-    @endif
-  </div>
-
-  @if($canDecide)
-    <div class="row mt">
-      @unless($isEnvironmentConcern)
-        <form class="inline-form" method="POST" action="{{ route('staff.concerns.suggest', $concern) }}">@csrf<button class="btn primary" type="submit">Suggest new ordinance</button></form>
-      @endunless
-      <button class="btn outline" type="button" data-open="link">{{ $isEnvironmentConcern ? 'Approve concern' : 'Manually link ordinance' }}</button>
-      <button class="btn danger" type="button" data-open="unmatchedConcern">{{ $isEnvironmentConcern ? 'Disapprove concern' : 'Mark as unmatched' }}</button>
-    </div>
-  @else
-    <p class="muted mt">This concern can be viewed but not edited from your account.</p>
-  @endif
-</section>
-
-<section class="card"><h2>Activity</h2><div class="mt">@include('partials.timeline', ['concern' => $concern])</div></section>
+  @include('staff.concerns.partials.detail-evidence', ['concern' => $concern, 'photoAvailable' => $photoAvailable])
+</div>
 @endsection
 
 @push('modals')
@@ -99,23 +85,27 @@
     </form>
   </div>
 
+  @if($isEnvironmentConcern)
+    @include('staff.concerns.partials.disapprove-modal', ['concern' => $concern])
+  @else
   <div class="modal-back {{ $errors->has('rejection_reason') ? 'open' : '' }}" id="unmatchedConcern" role="dialog" aria-modal="true" aria-labelledby="unmatchedTitle">
       <form class="modal" method="POST" action="{{ route('staff.concerns.unmatched', $concern) }}">
         @csrf
-        <div class="modal-head"><h2 id="unmatchedTitle">{{ $isEnvironmentConcern ? 'Disapprove concern' : 'Mark as unmatched' }}</h2><button type="button" data-close aria-label="Close">×</button></div>
-        <label for="unmatchedReason">{{ $isEnvironmentConcern ? 'Reason for disapproval' : 'Reason' }} *</label>
+        <div class="modal-head"><h2 id="unmatchedTitle">Mark as unmatched</h2><button type="button" data-close aria-label="Close">×</button></div>
+        <label for="unmatchedReason">Reason *</label>
         <textarea id="unmatchedReason" name="rejection_reason" data-min-words="21" maxlength="1000" required placeholder="Explain your decision in at least 21 words.">{{ old('rejection_reason') }}</textarea>
         <div class="hint"><span id="unmatchedReasonCount">0</span> words · more than 20 required</div>
         @error('rejection_reason')<div class="error show">{{ $message }}</div>@enderror
         <div class="modal-actions">
           <button class="btn" type="button" data-close>Cancel</button>
-          <button class="btn danger" type="submit">{{ $isEnvironmentConcern ? 'Disapprove concern' : 'Mark as unmatched' }}</button>
+          <button class="btn danger" type="submit">Mark as unmatched</button>
         </div>
       </form>
   </div>
+  @endif
 @endif
 @endpush
-@if($canDecide)
+@if($canDecide && ! $isEnvironmentConcern)
   @push('scripts')
     <script>
       const unmatchedReason=document.getElementById("unmatchedReason");

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Barangay;
 use App\Models\Concern;
+use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 
@@ -66,6 +67,9 @@ class BarangayController extends Controller
     {
         if (Concern::where('barangay',$barangay->name)->exists()) {
             return back()->withErrors(['barangays'=>'A barangay with concern history cannot be permanently deleted.']);
+        }
+        if (User::withTrashed()->where('barangay_id', $barangay->id)->exists()) {
+            return back()->withErrors(['barangays'=>'A barangay assigned to one or more accounts cannot be permanently deleted.']);
         }
         $name = $barangay->name;
         $barangay->delete();

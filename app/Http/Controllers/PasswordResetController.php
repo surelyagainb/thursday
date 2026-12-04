@@ -39,7 +39,7 @@ class PasswordResetController extends Controller
             'verified' => false,
         ]);
 
-        if ($user && $user->status !== 'deactivated' && ($user->is_active || $user->status === 'pending')) {
+        if ($user && in_array($user->status, ['active', 'pending'], true)) {
             try {
                 $emailOtpService->send($user->email, 'password_reset');
             } catch (ValidationException $exception) {

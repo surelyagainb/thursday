@@ -6,7 +6,7 @@
   <p class="lead">An open concern in the same area may describe the same problem.</p>
   <div class="status-box">
     <b>{{ $concern->reference }}</b>
-    <p>{{ $concern->barangay }} • {{ $concern->description }}</p>
+    <p><strong>{{ $concern->title ?: 'Concern report' }}</strong><br>{{ $concern->barangay }} • {{ $concern->description }}</p>
   </div>
   @error('submission_limit')<div class="error show" role="alert">{{ $message }}</div>@enderror
   <form method="POST" action="{{ route('concerns.store') }}" class="actions">

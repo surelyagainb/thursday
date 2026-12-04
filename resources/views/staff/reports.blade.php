@@ -1,6 +1,14 @@
 @extends('layouts.staff')
-@section('title', 'Legislative & Concern Summary Report')
-@section('crumb', 'Reports')
+@section('title', 'Action Reports')
+@section('heading', 'Action Reports')
+@section('lead', 'Review community concerns, decisions, recurring issues, and related ordinances.')
+@section('crumb', 'Action Reports')
+@section('heading-actions')
+  <div class="row gap">
+    <button type="button" class="btn" onclick="window.print()">Print</button>
+    <button type="button" class="btn primary" id="exportCsv">Export CSV</button>
+  </div>
+@endsection
 @push('head')
   <style>
     .reports-table{width:100%;min-width:0;table-layout:fixed}
@@ -33,11 +41,11 @@
     @media print{
       @page{size:landscape;margin:8mm}
       .skip-link,.role-topbar,.role-utility-bar,.system-footer,
-      .reports-page-head .row,.reports-date-filter,.reports-table-help{display:none!important}
+      .sb-page-heading-actions,.reports-date-filter,.reports-table-help{display:none!important}
       .role-main{width:100%!important;max-width:none!important;margin:0!important;padding:0!important}
-      .reports-page-head{display:block!important;margin:0 0 8px!important;padding:0!important}
-      .reports-page-head h1{font-size:18pt!important}
-      .reports-page-head p{margin:4px 0!important;font-size:9pt!important}
+      .sb-page-header{display:block!important;margin:0 0 8px!important;padding:0!important}
+      .sb-page-header h1{font-size:18pt!important}
+      .sb-page-header p{margin:4px 0!important;font-size:9pt!important}
       .reports-table-card{overflow:visible!important;border:0!important;box-shadow:none!important}
       .reports-table-wrap{width:100%!important;overflow:visible!important}
       #reportsTable{display:table!important;width:100%!important;min-width:0!important;table-layout:fixed;font-size:7pt}
@@ -73,17 +81,7 @@
   </style>
 @endpush
 @section('content')
-  <div class="page-head reports-page-head">
-    <div>
-      <h1>Legislative &amp; Concern Summary Report</h1>
-      <p>Review community concerns, decisions, recurring issues, and related ordinances.</p>
-    </div>
-    <div class="row gap">
-      <button type="button" class="btn" onclick="window.print()">Print</button>
-      <button type="button" class="btn primary" id="exportCsv">Export CSV</button>
-    </div>
-  </div>
-  <form class="filters card reports-date-filter" method="GET">
+  <form class="filters sb-filter-bar card reports-date-filter" method="GET">
     <div>
       <label for="rp">Date range</label>
       <select id="rp" name="period">
@@ -94,12 +92,16 @@
         <option value="all" @selected($period === 'all')>All time</option>
       </select>
     </div>
-    <div class="btns"><button type="submit" class="btn primary">Apply</button></div>
+    <div class="btns">
+      <button type="submit" class="btn primary">Apply</button>
+      <a class="btn" href="{{ route('staff.reports') }}">Reset</a>
+    </div>
   </form>
   <section class="card flush reports-table-card">
-    <p class="reports-table-help" id="reports-table-help">
-      Key details for staff review are shown here. Print and CSV include the date and all supporting match fields.
-    </p>
+    <div class="table-card-header">
+      <h2>Action reports</h2>
+      <p class="muted small" id="reports-table-help">{{ $rows->count() }} records · Print and CSV include full match details.</p>
+    </div>
     <div class="table-wrap reports-table-wrap" role="region" aria-label="Staff report table" aria-describedby="reports-table-help" tabindex="0">
       <table class="table reports-table" data-sortable id="reportsTable">
         <caption>Legislative and concern summary report</caption>
@@ -135,7 +137,7 @@
                 default => 'gray',
               };
             @endphp
-            <tr>
+            <tr class="clickable" data-href="{{ route('staff.concerns.show', $row['reference']) }}">
               <td class="report-reference"><b>{{ $row['reference'] }}</b></td>
               <td class="report-date report-detail-column" data-sort="{{ $row['submitted_at'] }} {{ $row['submitted_time'] }}">
                 <time>{{ $row['submitted_at'] }}<br>{{ $row['submitted_time'] }}</time>
@@ -144,10 +146,10 @@
               <td>{{ $row['location'] }}</td>
               <td>{{ $row['categories'] }}</td>
               <td class="report-count report-detail-column" data-sort="{{ $row['reports_count'] }}">{{ $row['reports_count'] }}</td>
-              <td class="report-decision"><span class="badge {{ $row['decision']['class'] }}">{{ $row['decision']['label'] }}</span></td>
+              <td class="report-decision"><span class="badge table-status-badge {{ $row['decision']['class'] }}">{{ ucfirst(strtolower($row['decision']['label'])) }}</span></td>
               <td class="report-flag">
                 @if($row['flag_type'] === 'NONE')
-                  <span class="badge gray">—</span>
+                  <span class="muted" aria-label="No flag">—</span>
                 @else
                   <span class="badge {{ $flagClass }}">{{ $row['flag_type'] }}</span>
                 @endif
@@ -160,7 +162,13 @@
                 @endif
               </td>
               <td class="report-score report-detail-column" data-sort="{{ $row['match_score_sort'] ?? '' }}">{{ $row['match_score'] }}</td>
-              <td class="report-confidence report-detail-column"><span class="badge {{ $confidenceClass }}">{{ $row['confidence'] }}</span></td>
+              <td class="report-confidence report-detail-column">
+                @if($row['confidence'] === '—')
+                  <span class="muted">—</span>
+                @else
+                  <span class="badge {{ $confidenceClass }}">{{ $row['confidence'] }}</span>
+                @endif
+              </td>
               <td class="report-reasons report-detail-column">{{ $row['match_reasons'] }}</td>
               <td class="report-suggest report-detail-column">{{ $row['suggest_new'] }}</td>
             </tr>

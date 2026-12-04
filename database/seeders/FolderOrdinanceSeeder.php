@@ -14,7 +14,6 @@ class FolderOrdinanceSeeder extends Seeder
     public function run(): void
     {
         $directory = base_path('Ordinances');
-        $metadataPendingSuffixes = [' (Metadata Pending)', ' (Metadata Missing)'];
         $knownTitles = [
             'DIGITAL-INFORMATION-ORDINANCE.pdf' => 'Digital Information Ordinance',
         ];
@@ -67,7 +66,7 @@ class FolderOrdinanceSeeder extends Seeder
 
             if (! $ordinance->exists) {
                 $ordinance->fill([
-                    'title' => $knownTitles[$filename] ?? ($number ?? $stem),
+                    'title' => $knownTitles[$filename] ?? ($number ?? $stem).' (Metadata Pending)',
                     'category' => 'other',
                     'status' => 'Pending effectivity',
                     'version' => 'v1',
@@ -76,15 +75,8 @@ class FolderOrdinanceSeeder extends Seeder
                     'summary' => 'Imported from the project Ordinances folder. Verify the official title, category, and keywords before activating this record for recommendations.',
                     'sections' => [],
                 ]);
-            } else {
-                foreach ($metadataPendingSuffixes as $suffix) {
-                    if (str_ends_with($ordinance->title, $suffix)) {
-                        $ordinance->title = isset($knownTitles[$filename])
-                            ? $knownTitles[$filename]
-                            : substr($ordinance->title, 0, -strlen($suffix));
-                        break;
-                    }
-                }
+            } elseif (isset($knownTitles[$filename]) && $ordinance->title === $number.' (Metadata Pending)') {
+                $ordinance->title = $knownTitles[$filename];
             }
 
             $ordinance->file_path = $filePath;

@@ -2,14 +2,12 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Str;
-
 final class TemporaryPasswordGenerator
 {
-    private const LENGTH = 8;
-
-    public static function generate(): string
+    public static function generate(string $idNumber, string $birthdate): string
     {
-        return Str::random(self::LENGTH);
+        $date = \Illuminate\Support\Carbon::parse($birthdate)->format('ymd');
+
+        return trim($idNumber).$date;
     }
 }

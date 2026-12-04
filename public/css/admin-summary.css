@@ -17,9 +17,9 @@
     }
 
     /* Hide UI that isn’t needed in print */
-    .sidebar,
-    .topbar,
-    .utility-bar,
+    .role-sidebar,
+    .role-sidebar-backdrop,
+    .role-utility-bar,
     .toolbar,
     .filters,
     .action-buttons {
@@ -109,6 +109,10 @@
 .badge.pending   { background:#fde68a; color:#92400e; }
 .badge.recurring { background:#c7d2fe; color:#3730a3; }
 .badge.matched   { background:#bbf7d0; color:#166534; }
+.badge.green     { background:#bbf7d0; color:#166534; }
+.badge.red       { background:#fecaca; color:#991b1b; }
+.badge.grey      { background:#e5e7eb; color:#374151; }
+.badge.warning   { background:#fde68a; color:#92400e; }
 
 .pill {
     background:#f3f4f6;

@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use App\Models\ConcernCategory;
@@ -17,6 +20,18 @@ class AppServiceProvider extends ServiceProvider
     /** Runs after everything is registered: app-wide setup (none yet). */
     public function boot(): void
     {
+        RateLimiter::for('login', function (Request $request) {
+            $identity = strtolower(trim((string) $request->input(
+                'identity',
+                $request->input('email', '')
+            )));
+
+            return [
+                Limit::perMinute(6)->by('identity:'.hash('sha256', $identity)),
+                Limit::perMinute(30)->by('ip:'.$request->ip()),
+            ];
+        });
+
         if ($this->app->environment('production')) {
             URL::forceScheme('https');
         }

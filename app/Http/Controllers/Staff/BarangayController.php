@@ -38,7 +38,7 @@ class BarangayController extends Controller
     {
         abort_unless(in_array($barangay, config('concerns.barangays'), true), 404);
 
-        $mine    = Concern::where('barangay', $barangay);
+        $mine    = Concern::with('user.barangay')->where('barangay', $barangay);
         $total   = (clone $mine)->count();
         $matched = (clone $mine)->whereNotNull('matched_at')->where(fn ($w) => $w->whereNull('decision')->orWhere('decision', '!=', 'unmatched'))->count();
         $allTotal = Concern::count();

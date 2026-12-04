@@ -4,14 +4,20 @@
 @section('lead','')
 @section('content')
 @php($periodSuffix = $selectedPeriod !== null ? ' in '.strtolower($timeRanges[$selectedPeriod]) : '')
-<div class="card-head health-toolbar">
+<div class="health-toolbar">
   <div class="health-live-status">
     <span class="health-live-indicator" aria-hidden="true"></span>
-    <span>Live application and system status</span>
+    <div class="health-status-copy">
+      <span class="health-status-title">Live application and system status</span>
+      <span class="health-status-caption">Application, database, storage and logs</span>
+    </div>
   </div>
   <div class="health-controls">
-    <span class="muted small">Last checked: {{ $lastChecked->timezone('Asia/Manila')->format('j M Y, h:i:s A') }}</span>
-    <a href="{{ request()->fullUrl() }}" class="btn">Refresh status</a>
+    <span class="health-checked-at">
+      <span class="health-checked-label">Last checked</span>
+      <time datetime="{{ $lastChecked->timezone('Asia/Manila')->toIso8601String() }}">{{ $lastChecked->timezone('Asia/Manila')->format('j M Y, h:i:s A') }}</time>
+    </span>
+    <a href="{{ request()->fullUrl() }}" class="btn health-refresh">Refresh status</a>
   </div>
 </div>
 <div class="kpi-grid">
@@ -58,7 +64,7 @@
     Account status
     <select id="kpi-user-status" name="user_status">
       <option value="">All statuses</option>
-      @foreach(['active' => 'Active', 'pending' => 'Pending', 'declined' => 'Declined', 'deactivated' => 'Deactivated'] as $status => $label)
+      @foreach(['active' => 'Active', 'pending' => 'Pending Activation', 'inactive' => 'Inactive'] as $status => $label)
         <option value="{{ $status }}" @selected($selectedUserStatus === $status)>{{ $label }}</option>
       @endforeach
     </select>

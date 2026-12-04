@@ -38,8 +38,10 @@ class CreateSbMember extends Command
         $user = new User(['name' => $this->argument('name'), 'email' => $this->argument('email'), 'password' => $password]);
         $user->forceFill([
             'role' => 'sb_member',
-            'is_active' => true,
-            'verified_at' => now(),
+            'is_active' => false,
+            'is_activated' => false,
+            'email_verified_at' => null,
+            'status' => User::STATUS_PENDING,
             'password_changed_at' => now(),
         ])->save();
 

@@ -72,7 +72,7 @@ class SystemHealthController extends Controller
 
         $requestedStatus = $request->query('user_status');
         $selectedUserStatus = is_string($requestedStatus)
-            && in_array($requestedStatus, ['active', 'pending', 'declined', 'deactivated'], true)
+            && in_array($requestedStatus, ['active', 'pending', 'inactive'], true)
                 ? $requestedStatus
                 : null;
 
@@ -156,9 +156,9 @@ class SystemHealthController extends Controller
             'active' => $query->where(fn ($where) => $where
                 ->where('status', 'active')
                 ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', true))),
-            'pending', 'declined' => $query->where('status', $status),
-            'deactivated' => $query->where(fn ($where) => $where
-                ->where('status', 'deactivated')
+            'pending' => $query->where('status', 'pending'),
+            'inactive' => $query->where(fn ($where) => $where
+                ->whereIn('status', ['inactive', 'deactivated', 'declined'])
                 ->orWhere(fn ($legacy) => $legacy->whereNull('status')->where('is_active', false))),
             default => null,
         };

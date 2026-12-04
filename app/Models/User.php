@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Support\PsnFormatter;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use InvalidArgumentException;
@@ -13,9 +14,14 @@ class User extends Authenticatable
 {
     use SoftDeletes;
 
+    public const STATUS_PENDING = 'pending';
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_INACTIVE = 'inactive';
+    public const STATUS_SUSPENDED = 'suspended';
+
     protected $fillable = [
-        'name', 'first_name', 'last_name', 'username', 'employee_id', 'psn',
-        'email', 'mobile', 'password', 'must_change_password', 'is_victoria_masterlist', 'is_active', 'status',
+        'name', 'first_name', 'last_name', 'username', 'employee_id', 'id_number', 'birthdate', 'barangay_id', 'psn',
+        'email', 'mobile', 'password', 'must_change_password', 'is_victoria_masterlist', 'is_active', 'is_activated', 'status',
         'password_changed_at', 'verified_at', 'terms_accepted_at', 'last_login_at', 'committees',
         'role',
     ];
@@ -29,11 +35,16 @@ class User extends Authenticatable
             'must_change_password' => 'boolean',
             'is_victoria_masterlist' => 'boolean',
             'is_active'            => 'boolean',
+            'is_activated'         => 'boolean',
+            'violation_count'      => 'integer',
+            'birthdate'            => 'date',
+            'email_verified_at'    => 'datetime',
             'password_changed_at'  => 'datetime',
             'verified_at'          => 'datetime',
             'terms_accepted_at'    => 'datetime',
             'last_login_at'        => 'datetime',
             'verification_sent_at' => 'datetime',
+            'submission_suspended_until' => 'datetime',
             'committees'            => 'array',
         ];
     }
@@ -74,7 +85,20 @@ class User extends Authenticatable
 
         return $this->isSbMember()
             && $environmentCommittee !== ''
-            && ($this->committees[0] ?? null) === $environmentCommittee;
+            && $this->committeeAssignments()
+                ->where('committees.key', $environmentCommittee)
+                ->exists();
+    }
+
+    public function committeeAssignments(): BelongsToMany
+    {
+        return $this->belongsToMany(Committee::class, 'committee_assignments', 'user_id', 'committee_key', 'id', 'key')
+            ->withTimestamps();
+    }
+
+    public function barangay(): BelongsTo
+    {
+        return $this->belongsTo(Barangay::class);
     }
 
     public function homeRoute(): string
@@ -95,6 +119,11 @@ class User extends Authenticatable
     public function notifications()
     {
         return $this->hasMany(Notification::class);
+    }
+
+    public function violations()
+    {
+        return $this->hasMany(UserViolation::class);
     }
 
     public function authoredOrdinances(): BelongsToMany

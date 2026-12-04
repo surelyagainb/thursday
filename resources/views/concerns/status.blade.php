@@ -40,8 +40,27 @@
             $summary = ['Concern rejected', $concern->rejection_reason ?: 'A reason was not provided.'];
         }
         $badge = $concern->decision === 'rejected'
-            ? ['Rejected', 'review']
+            ? ['Rejected', 'rejected']
             : ($last === 0 ? ['Received', 'received'] : ($last === 3 ? ['Reviewed', 'reviewed'] : ['Needs review', 'review']));
+        $violationActions = $concern->decision === 'rejected'
+            ? $concern->userViolations()->pluck('action_taken')->filter()->unique()->values()->all()
+            : [];
+        $violationWarning = null;
+        if (in_array('account_suspended', $violationActions, true)) {
+            $violationWarning = 'Your account is suspended after this violation.';
+        } elseif (in_array('7_day_cooldown', $violationActions, true)) {
+            $violationWarning = 'A 7-day submission cooldown is active after this violation.';
+        } elseif (in_array('warning', $violationActions, true)) {
+            $violationWarning = 'A violation warning has been recorded for this submission.';
+        }
+        $reviewedBy = $concern->reviewedBy;
+        $reviewOffice = $concern->assigned_to ?: implode(' • ', $concern->primaryReviewers());
+        if ($reviewOffice === '' && $reviewedBy) {
+            $reviewOffice = $reviewedBy->committeeAssignments
+                ->pluck('name')
+                ->filter()
+                ->implode(' • ');
+        }
     @endphp
 
     <div class="status-results">
@@ -74,9 +93,18 @@
           @endforeach
         </div>
 
-        <div class="status-banner" role="status">
+        <div class="status-banner {{ $concern->decision === 'rejected' ? 'rejected' : '' }}" role="{{ $concern->decision === 'rejected' ? 'alert' : 'status' }}">
           <b>{{ $summary[0] }}</b>
           <p>{{ $summary[1] }}</p>
+          @if($violationWarning)
+            <small><strong>Warning:</strong> {{ $violationWarning }}</small>
+          @endif
+          @if($concern->reviewed_at && $reviewedBy)
+            <small><strong>{{ $concern->decision === 'rejected' ? 'Disapproved by:' : 'Reviewed by:' }}</strong> {{ $reviewedBy->name }} · {{ $reviewedBy->roleLabel() }}</small>
+          @endif
+          @if($concern->reviewed_at && $reviewOffice !== '')
+            <small><strong>Office / Committee:</strong> {{ $reviewOffice }}</small>
+          @endif
           @if($concern->reports_count > 1)
             <small>{{ $concern->reports_count }} residents also reported this concern.</small>
           @endif
@@ -89,6 +117,7 @@
           <h2 id="submitted-concern-title">Submitted concern</h2>
           <p>Submitted: {{ $submittedAt->format('M j, Y') }} • {{ $submittedAt->format('g:i A') }}</p>
         </div>
+        <h3 class="status-summary-title">{{ $concern->title ?: 'Concern report' }}</h3>
         <p class="status-summary-description">{{ $concern->description }}</p>
         <div class="status-summary-field">
           <span>Barangay</span>

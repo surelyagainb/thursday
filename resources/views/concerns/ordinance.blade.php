@@ -52,7 +52,6 @@
   <section class="ordinance-pdf-preview" aria-labelledby="ordinancePdfTitle">
     <div class="ordinance-pdf-heading">
       <h2 id="ordinancePdfTitle">Ordinance PDF</h2>
-      <a class="btn primary" href="{{ route('ordinances.preview', $ordinance) }}" target="_blank" rel="noopener">Open PDF</a>
       @unless($fileAvailable)
         <span class="ordinance-preview-note">Preview generated from the saved ordinance text.</span>
       @endunless

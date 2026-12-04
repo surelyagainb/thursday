@@ -82,26 +82,35 @@
     @else
       @if($filtered)<div class="hint" style="margin:10px 0 0">{{ $recent->total() }} {{ \Illuminate\Support\Str::plural('concern', $recent->total()) }} found</div>@endif
       <div class="table-wrap">
-        <table class="dtable responsive-table" data-sortable>
+        <table class="dtable responsive-table concern-list-table" data-sortable>
           <caption>My concerns</caption>
-          <thead><tr><th scope="col" data-sort-type="text">Reference</th><th scope="col" data-sort-type="text">Category</th><th scope="col" data-sort-type="text">Status</th><th scope="col">Photo</th></tr></thead>
+          <colgroup><col style="width:20%"><col style="width:42%"><col style="width:18%"><col style="width:20%"></colgroup>
+          <thead><tr><th scope="col" data-sort-type="text">REFERENCE &amp; DATE</th><th scope="col" data-sort-type="text">CONCERN &amp; CATEGORY</th><th scope="col" data-sort-type="text">ACTION</th><th scope="col" data-sort-type="text">LOCATION</th></tr></thead>
           <tbody>
           @foreach($recent as $c)
-            <tr>
-              <td data-label="Reference"><a class="ref-link" href="{{ route('concerns.status', ['ref' => $c->reference]) }}">{{ $c->reference }}</a></td>
-              <td data-label="Category">
-                <div class="chips">
-                  @foreach($c->categoryKeys() as $k)<span class="chip {{ $cats[$k]['cls'] }}">{{ $cats[$k]['label'] }}</span>@endforeach
-                </div>
+            @php($categoryLabels = collect($c->categoryKeys())->map(fn ($key) => $cats[$key]['label'] ?? ucfirst($key))->implode(' · '))
+            <tr class="clickable" data-href="{{ route('concerns.status', ['ref' => $c->reference]) }}">
+              <td data-label="REFERENCE &amp; DATE" data-sort="{{ $c->reference }}">
+                <a class="ref-link concern-list-reference" href="{{ route('concerns.status', ['ref' => $c->reference]) }}">{{ $c->reference }}</a>
+                <span class="concern-list-date">{{ $c->submitted_at->format('j M Y') }}</span>
               </td>
-              <td data-label="Status"><span class="badge {{ $c->statusClass() }}">{{ $c->statusLabel() }}</span>
-                @if($c->decision==='rejected')<div class="hint">Reason: {{ $c->rejection_reason ?: 'Not provided' }}</div>@endif
+              <td data-label="CONCERN &amp; CATEGORY" data-sort="{{ $c->description }}">
+                <span class="concern-list-description">{{ \Illuminate\Support\Str::limit($c->description, 180) }}</span>
+                <span class="concern-category-tag" title="{{ $categoryLabels }}">{{ $categoryLabels }}</span>
               </td>
-              <td data-label="Photo">
-                @if($c->photo_path)
-                  <span>Photo attached</span>
-                @else <span class="muted">No photo</span>
+              <td data-label="ACTION" data-sort="{{ $c->decision === 'confirmed' ? 'Approved' : ($c->decision === 'rejected' ? 'Disapproved' : ($c->decision === 'unmatched' ? 'Disapproved' : 'Pending')) }}">
+                @if($c->decision === 'confirmed')
+                  <span class="badge green concern-list-action">Approved</span>
+                @elseif(in_array($c->decision, ['rejected', 'unmatched'], true))
+                  <span class="badge red concern-list-action">Disapproved</span>
+                @else
+                  <span class="badge review concern-list-action">Pending review</span>
                 @endif
+                <a class="concern-list-review" href="{{ route('concerns.status', ['ref' => $c->reference]) }}">Review</a>
+              </td>
+              <td data-label="LOCATION" data-sort="{{ $c->barangay }}">
+                <span class="concern-list-location">{{ $c->barangay }}</span>
+                <span class="concern-list-reporter">Reporter: {{ $c->registered_barangay ?: ($c->user?->barangay?->name ?: 'Not recorded') }}</span>
               </td>
             </tr>
           @endforeach
