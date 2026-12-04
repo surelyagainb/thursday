@@ -73,11 +73,8 @@
 </form>
 
 <div class="split-center-note" style="margin-top:20px">
-    Citizen accounts are provided by Municipal Hall from the Victoria masterlist. Citizens sign in with their registered email address.
-    <a class="split-link" href="{{ route('citizen.activate') }}">Activate account</a><br>
-    <span style="display:inline-block;margin-top:6px">
-        Municipal Staff? <a class="split-link" href="{{ route('staff.register') }}">Register as Municipal Staff</a>
-    </span>
+    Citizens sign in with their registered email address.
+    <a class="split-link" href="{{ route('citizen.activate') }}">Activate account</a>
 </div>
 @endif
 
