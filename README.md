@@ -26,7 +26,7 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set your Gmail SMTP values and `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Configure the email webhook and `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -42,51 +42,79 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
 
 ---
 
-## 2. Email verification and recovery (Gmail OTP)
+## 2. Email verification and recovery (Google Apps Script webhook)
 
 Signing in normally uses a password and does not require an OTP. Citizens first activate their imported account with a six-digit email code, then set a permanent password. SB members verify their email during registration and wait for an administrator to approve their account. Password recovery and certain account-contact changes also use email codes.
 
 Citizens sign in with their registered email. SB members and administrators can sign in with their username, email, or mobile number. Every account needs an email address; mobile numbers are optional contact information. A code expires after 10 minutes, can be used once, and allows up to 5 incorrect attempts. A new code can be requested after 60 seconds.
 
-Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
+All application emails (verification codes, temporary passwords, Citizen ID recovery links, and Citizen IDs) are sent through a Google Apps Script web app. This avoids Railway's blocked Gmail SMTP ports. The script sends mail from the Google account that owns and deploys it.
 
-To use Gmail, open `.env` and set the mail values below. Use a Google **App Password**, not your normal Gmail password. Turn on 2-Step Verification in the Google account first, then create the App Password at https://myaccount.google.com/apppasswords.
+### Set up the Google Apps Script
+
+1. Sign in to the Google account that should send system emails and create a project at https://script.google.com.
+2. Replace the editor contents with this handler:
+
+   ```javascript
+   function doPost(e) {
+     try {
+       const payload = JSON.parse(e.postData.contents || '{}');
+       const expectedSecret = PropertiesService.getScriptProperties().getProperty('WEBHOOK_SECRET');
+
+       if (!expectedSecret || payload.secret !== expectedSecret) {
+         return jsonResponse({ success: false, error: 'Unauthorized' });
+       }
+
+       if (!payload.to || !payload.subject || !payload.html) {
+         return jsonResponse({ success: false, error: 'Missing email fields' });
+       }
+
+       GmailApp.sendEmail(
+         payload.to,
+         payload.subject,
+         'Please view this message in an HTML-capable email client.',
+         { htmlBody: payload.html, name: payload.fromName || 'Victoria' }
+       );
+
+       return jsonResponse({ success: true });
+     } catch (error) {
+       console.error(error);
+       return jsonResponse({ success: false, error: 'Email send failed' });
+     }
+   }
+
+   function jsonResponse(value) {
+     return ContentService.createTextOutput(JSON.stringify(value))
+       .setMimeType(ContentService.MimeType.JSON);
+   }
+   ```
+
+3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in Railway. Do not put the secret in the script source or commit it.
+4. Choose **Deploy > New deployment > Web app**. Set **Execute as** to your account and **Who has access** to **Anyone**, then deploy and authorize Gmail access. Copy the web app URL ending in `/exec`. If you change the script later, edit the existing deployment and deploy a new version.
+
+### Configure Railway
+
+In the Railway app service's **Variables**, set:
 
 ```env
-MAIL_MAILER=smtp
-MAIL_SCHEME=null
-MAIL_HOST=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=your-gmail@gmail.com
-MAIL_PASSWORD="abcd efgh ijkl mnop"
-MAIL_FROM_ADDRESS=your-gmail@gmail.com
-MAIL_FROM_NAME="Victoria Admin"
+GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
+GMAIL_WEBHOOK_SECRET=the-same-value-as-WEBHOOK_SECRET
+GMAIL_WEBHOOK_TIMEOUT=20
+ADMIN_EMAIL=an-inbox-you-can-access
+APP_URL=https://your-public-railway-domain
 ```
 
-`MAIL_USERNAME` and `MAIL_FROM_ADDRESS` should be the Gmail account used by the system to send verification codes. Users can receive the code at their own email address; they do not need to use Gmail. Keep `.env` private and do not upload it to GitHub.
+`GMAIL_WEBHOOK_URL` and `GMAIL_WEBHOOK_SECRET` are required. Keep the secret private and never commit real values to GitHub. Redeploy after setting or changing variables. Locally, put the equivalent values in `.env` and run `php artisan config:clear`.
 
-**After every change to `.env`, run `php artisan config:clear`.** Laravel remembers the old values until you do.
+The script must return JSON with `{"success":true}` only after `GmailApp.sendEmail` succeeds. Test the live deployment from a Railway shell with:
 
-### If the code does not arrive
-
-Run this in the terminal. It shows the settings Laravel is really using, warns about the common mistakes, and sends a test email with the exact error if it fails:
-
-```
-php artisan mail:test
+```sh
 php artisan mail:test someone@example.com
 ```
 
-While `APP_DEBUG=true`, the login and register pages also show what to fix. The full technical error is always written to `storage/logs/laravel.log`.
+Then check the recipient's Inbox and Spam folders. If it fails, check Railway's application logs and **Apps Script > Executions**. Confirm that the URL is the deployed `/exec` URL, access is set to **Anyone**, both copies of the shared secret match, the deploying Google account has authorized Gmail, and the account has not reached its sending quota. Do not configure Gmail SMTP credentials; the app no longer uses SMTP for delivery.
 
-| What you see | What it means | Fix |
-|---|---|---|
-| "Email sending is switched off" | `MAIL_MAILER` is `log` or missing, so nothing is really sent | Set `MAIL_MAILER=smtp`, then `php artisan config:clear` |
-| "Gmail is not set up yet" | `MAIL_USERNAME` / `MAIL_PASSWORD` are empty or still the examples | Fill them in with your Gmail and App Password |
-| "Gmail rejected the login" (535) | Wrong password. A normal Gmail password does not work | Create a Google App Password (needs 2-Step Verification). It has 16 characters |
-| Nothing happens or the page freezes | Port 587 is blocked or there is no internet | Check the connection, firewall and antivirus. Try `MAIL_PORT=465` with `MAIL_SCHEME=smtps` |
-| "could not verify the security certificate" | PHP on Windows has no certificate list | Set `openssl.cafile` in `php.ini`. For local testing only: `MAIL_VERIFY_PEER=false` |
-| The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
-| `.env` error about whitespace | The App Password has spaces and no quotes | Put it in quotes: `MAIL_PASSWORD="abcd efgh ijkl mnop"` |
+Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 

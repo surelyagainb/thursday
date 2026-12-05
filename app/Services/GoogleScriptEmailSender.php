@@ -16,7 +16,7 @@ class GoogleScriptEmailSender
             throw new RuntimeException('Google Apps Script email webhook is not configured. Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET.');
         }
 
-        Http::timeout((int) config('services.gmail_webhook.timeout', 20))
+        $response = Http::timeout((int) config('services.gmail_webhook.timeout', 20))
             ->post($url, [
                 'secret' => $secret,
                 'to' => $to,
@@ -25,5 +25,14 @@ class GoogleScriptEmailSender
                 'fromName' => config('services.gmail_webhook.from_name'),
             ])
             ->throw();
+
+        if ($response->json('success') !== true) {
+            $error = $response->json('error');
+            $detail = is_string($error) && $error !== ''
+                ? ' '.$error
+                : ' The endpoint did not return a success confirmation.';
+
+            throw new RuntimeException('Google Apps Script email webhook failed.'.$detail);
+        }
     }
 }
