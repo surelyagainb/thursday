@@ -34,6 +34,13 @@ class EmailOtpService
             ]);
         }
 
+        try {
+            $this->assertWebhookIsSetUp();
+        } catch (ValidationException $exception) {
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+            throw $exception;
+        }
+
         $otp = EmailOtp::firstOrNew([
             'email' => $email,
             'purpose' => $purpose,
@@ -79,6 +86,13 @@ class EmailOtpService
     public function sendTemporaryPassword(string $email, string $name, string $temporaryPassword): void
     {
         try {
+            $this->assertWebhookIsSetUp();
+        } catch (ValidationException $exception) {
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+            throw $exception;
+        }
+
+        try {
             $this->emailSender->send($email, 'Your Victoria Citizen Account Temporary Sign-In Code', view('emails.temporary-password', [
                 'name' => $name,
                 'email' => $email,
@@ -94,19 +108,34 @@ class EmailOtpService
         app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
     }
 
+    private function assertWebhookIsSetUp(): void
+    {
+        if (trim((string) config('services.gmail_webhook.url')) === ''
+            || trim((string) config('services.gmail_webhook.secret')) === '') {
+            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
+        }
+    }
+
+    private function fail(string $debugMessage): never
+    {
+        throw ValidationException::withMessages([
+            'otp' => config('app.debug') ? $debugMessage : 'We could not send the verification email right now. Please try again later or contact the Municipal Hall.',
+        ]);
+    }
+
     public static function explain(Throwable $exception): string
     {
         if (! config('app.debug')) {
-            return 'We could not send the email right now. Please try again later or contact the Municipal Hall.';
+            return 'We could not send the verification email right now. Please try again later or contact the Municipal Hall.';
         }
 
         $text = mb_strtolower($exception->getMessage());
 
         $hint = match (true) {
             str_contains($text, 'not configured')
-                => 'Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET in Railway to your deployed Apps Script URL and matching shared secret.',
-            str_contains($text, 'timed out'), str_contains($text, 'connection could not be established'),
-            str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo')
+                => 'Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET in Railway or .env to the deployed Apps Script URL and matching shared secret.',
+            str_contains($text, 'connection could not be established'), str_contains($text, 'timed out'),
+            str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo'), str_contains($text, 'php_network')
                 => 'Railway could not reach the webhook. Check that the Apps Script is deployed as a web app accessible to anyone and that GMAIL_WEBHOOK_URL ends in /exec.',
             str_contains($text, 'webhook failed'), str_contains($text, 'http request returned status code')
                 => 'The webhook rejected the request or Gmail could not send it. Check the shared secret, Apps Script execution log, and Gmail sending quota.',
@@ -114,7 +143,7 @@ class EmailOtpService
                 => 'Check the Railway webhook variables and Apps Script deployment, then run php artisan mail:test someone@example.com.',
         };
 
-        return 'We could not send the email. '.$hint.' [Technical detail: '.Str::limit($exception->getMessage(), 300).']';
+        return 'We could not send the verification email. '.$hint.' [Technical detail: '.Str::limit($exception->getMessage(), 300).']';
     }
 
     public function verify(string $email, string $purpose, string $code): bool

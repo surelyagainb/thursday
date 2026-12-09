@@ -6,7 +6,7 @@ use App\Services\GoogleScriptEmailSender;
 use Illuminate\Console\Command;
 use Throwable;
 
-/** Command that checks the Google Apps Script webhook and sends a test email. */
+/** Command that checks the email webhook and sends a test email. */
 class TestMail extends Command
 {
     protected $signature = 'mail:test {email? : Where to send the test email}';

@@ -14,6 +14,7 @@ class CitizenIdRecoveryService
     public function sendEmailVerificationLink(User $user, string $email): void
     {
         $notifications = app(AdminActionableNotifications::class);
+
         $verificationUrl = URL::temporarySignedRoute(
             'citizen-id.recovery.verify',
             now()->addMinutes(30),

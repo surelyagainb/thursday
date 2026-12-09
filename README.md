@@ -42,18 +42,18 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
 
 ---
 
-## 2. Email verification and recovery (Google Apps Script webhook)
+## 2. Email verification and recovery (Gmail OTP)
 
 Signing in normally uses a password and does not require an OTP. Citizens first activate their imported account with a six-digit email code, then set a permanent password. SB members verify their email during registration and wait for an administrator to approve their account. Password recovery and certain account-contact changes also use email codes.
 
 Citizens sign in with their registered email. SB members and administrators can sign in with their username, email, or mobile number. Every account needs an email address; mobile numbers are optional contact information. A code expires after 10 minutes, can be used once, and allows up to 5 incorrect attempts. A new code can be requested after 60 seconds.
 
-All application emails (verification codes, temporary passwords, Citizen ID recovery links, and Citizen IDs) are sent through a Google Apps Script web app. This avoids Railway's blocked Gmail SMTP ports. The script sends mail from the Google account that owns and deploys it.
+Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
-### Set up the Google Apps Script
+Application emails—including OTPs, temporary sign-in codes, and Citizen ID recovery messages—are delivered through a Google Apps Script webhook. Deploy the script as a web app that executes as the Gmail owner and allows access to anyone.
 
 1. Sign in to the Google account that should send system emails and create a project at https://script.google.com.
-2. Replace the editor contents with this handler:
+2. Add this handler to the script:
 
    ```javascript
    function doPost(e) {
@@ -89,32 +89,37 @@ All application emails (verification codes, temporary passwords, Citizen ID reco
    }
    ```
 
-3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in Railway. Do not put the secret in the script source or commit it.
+3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in the app environment. Do not put the secret in the script source or commit it.
 4. Choose **Deploy > New deployment > Web app**. Set **Execute as** to your account and **Who has access** to **Anyone**, then deploy and authorize Gmail access. Copy the web app URL ending in `/exec`. If you change the script later, edit the existing deployment and deploy a new version.
 
-### Configure Railway
-
-In the Railway app service's **Variables**, set:
+The script accepts a JSON `POST` containing `secret`, `to`, `subject`, `html`, and `fromName`. It must return JSON with `"success": true` only after `GmailApp.sendEmail` succeeds.
 
 ```env
 GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
-GMAIL_WEBHOOK_SECRET=the-same-value-as-WEBHOOK_SECRET
+GMAIL_WEBHOOK_SECRET=use-a-long-random-secret
 GMAIL_WEBHOOK_TIMEOUT=20
-ADMIN_EMAIL=an-inbox-you-can-access
-APP_URL=https://your-public-railway-domain
 ```
 
-`GMAIL_WEBHOOK_URL` and `GMAIL_WEBHOOK_SECRET` are required. Keep the secret private and never commit real values to GitHub. Redeploy after setting or changing variables. Locally, put the equivalent values in `.env` and run `php artisan config:clear`.
+For Railway, add these values under the service's **Variables** (along with the normal `APP_KEY`, `APP_URL`, `ADMIN_EMAIL`, and database settings). Do not commit the webhook secret. Railway provides `PORT`; the checked-in `Procfile` and `nixpacks.toml` use it to start Laravel, and the start command runs `php artisan migrate --force` before serving requests. Railway redeploys when service variables change.
 
-The script must return JSON with `{"success":true}` only after `GmailApp.sendEmail` succeeds. Test the live deployment from a Railway shell with:
+For local development, set these values in `.env`, then run `php artisan config:clear`. Users can receive codes at any email address; they do not need Gmail.
 
-```sh
+### If the code does not arrive
+
+Run this in the terminal to check the webhook configuration and send a test email:
+
+```
 php artisan mail:test someone@example.com
 ```
 
-Then check the recipient's Inbox and Spam folders. If it fails, check Railway's application logs and **Apps Script > Executions**. Confirm that the URL is the deployed `/exec` URL, access is set to **Anyone**, both copies of the shared secret match, the deploying Google account has authorized Gmail, and the account has not reached its sending quota. Do not configure Gmail SMTP credentials; the app no longer uses SMTP for delivery.
+While `APP_DEBUG=true`, the login and register pages also show what to fix. The full technical error is always written to `storage/logs/laravel.log`.
 
-Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
+| What you see | What it means | Fix |
+|---|---|---|
+| "GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET must both be set" | The app has no configured webhook | Set both variables in `.env` or Railway Variables and reload/redeploy |
+| Webhook connection or timeout error | The app could not reach the endpoint | Check the URL ends in `/exec`, and that the web app allows access to anyone |
+| Webhook failed or did not confirm success | The endpoint rejected the request or Gmail did not send | Confirm the shared secret matches; inspect Apps Script executions and Gmail sending limits |
+| The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 
