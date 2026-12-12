@@ -82,7 +82,7 @@ class EmailOtpService
         app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
     }
 
-    /** Send a newly created citizen temporary password by email. */
+    /** Send a newly provisioned account's temporary password by email. */
     public function sendTemporaryPassword(string $email, string $name, string $temporaryPassword): void
     {
         try {
@@ -133,7 +133,7 @@ class EmailOtpService
 
         $hint = match (true) {
             str_contains($text, 'not configured')
-                => 'Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET in Railway or .env to the deployed Apps Script URL and matching shared secret.',
+                => 'Set GMAIL_WEBHOOK_URL in Railway or .env to the deployed HTTPS Apps Script URL ending in /exec, and set the matching shared secret.',
             str_contains($text, 'connection could not be established'), str_contains($text, 'timed out'),
             str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo'), str_contains($text, 'php_network')
                 => 'Railway could not reach the webhook. Check that the Apps Script is deployed as a web app accessible to anyone and that GMAIL_WEBHOOK_URL ends in /exec.',

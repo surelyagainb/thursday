@@ -3,17 +3,23 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 class CitizenIdRecoveryService
 {
-    public function __construct(private GoogleScriptEmailSender $emailSender) {}
-
     public function sendEmailVerificationLink(User $user, string $email): void
     {
         $notifications = app(AdminActionableNotifications::class);
+        if (in_array(config('mail.default'), ['log', 'array'], true)) {
+            $notifications->recordEmailDeliveryFailure();
+            throw ValidationException::withMessages([
+                'delivery' => 'Email delivery is unavailable right now. Please contact the Municipal Hall.',
+            ]);
+        }
 
         $verificationUrl = URL::temporarySignedRoute(
             'citizen-id.recovery.verify',
@@ -22,10 +28,12 @@ class CitizenIdRecoveryService
         );
 
         try {
-            $this->emailSender->send($email, 'Verify your email for Citizen ID recovery', view('emails.citizen-id-email-verification', [
+            Mail::send('emails.citizen-id-email-verification', [
                 'name' => $user->name,
                 'verificationUrl' => $verificationUrl,
-            ])->render());
+            ], function ($message) use ($email) {
+                $message->to($email)->subject('Verify your email for Citizen ID recovery');
+            });
         } catch (Throwable $exception) {
             report($exception);
             $notifications->recordEmailDeliveryFailure();
@@ -41,6 +49,13 @@ class CitizenIdRecoveryService
     public function send(User $user): void
     {
         $notifications = app(AdminActionableNotifications::class);
+        if (in_array(config('mail.default'), ['log', 'array'], true)) {
+            $notifications->recordEmailDeliveryFailure();
+            throw ValidationException::withMessages([
+                'delivery' => 'Email delivery is unavailable right now. Please contact the Municipal Hall.',
+            ]);
+        }
+
         $user->loadMissing('barangay');
         if (! $user->id_number || ! $user->email || ! $user->barangay) {
             $notifications->recordEmailDeliveryFailure();
@@ -50,13 +65,15 @@ class CitizenIdRecoveryService
         }
 
         try {
-            $this->emailSender->send($user->email, 'Your Victoria Citizen ID', view('emails.citizen-id-recovery', [
+            Mail::send('emails.citizen-id-recovery', [
                 'name' => $user->name,
                 'citizenId' => $user->id_number,
                 'barangay' => $user->barangay->name,
                 'loginUrl' => route('login'),
-            ])->render());
-        } catch (Throwable $exception) {
+            ], function ($message) use ($user) {
+                $message->to($user->email)->subject('Your Victoria Citizen ID');
+            });
+        } catch (TransportExceptionInterface $exception) {
             report($exception);
             $notifications->recordEmailDeliveryFailure();
 

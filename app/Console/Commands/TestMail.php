@@ -18,11 +18,12 @@ class TestMail extends Command
     {
         $url = trim((string) config('services.gmail_webhook.url'));
         $secret = (string) config('services.gmail_webhook.secret');
+        $isValidUrl = GoogleScriptEmailSender::isValidWebhookUrl($url);
         $to = $this->argument('email');
 
         $this->info('Webhook settings Laravel is using right now:');
         $this->table(['Setting', 'Value'], [
-            ['GMAIL_WEBHOOK_URL', $url === '' ? '(empty)' : 'configured'],
+            ['GMAIL_WEBHOOK_URL', $isValidUrl ? 'valid HTTPS /exec URL' : '(invalid; HTTPS URL ending in /exec required)'],
             ['GMAIL_WEBHOOK_SECRET', $secret === '' ? '(empty)' : 'configured'],
             ['Timeout (seconds)', config('services.gmail_webhook.timeout', 20)],
         ]);
@@ -31,8 +32,8 @@ class TestMail extends Command
             $this->warn('Configuration is cached. After changing environment variables, run: php artisan config:clear');
         }
 
-        if (! $url || ! $secret) {
-            $this->error('GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET must both be set.');
+        if (! $isValidUrl || ! $secret) {
+            $this->error('GMAIL_WEBHOOK_URL must be a valid HTTPS web app URL ending in /exec, and GMAIL_WEBHOOK_SECRET must be set.');
 
             return self::FAILURE;
         }

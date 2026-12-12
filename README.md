@@ -94,13 +94,15 @@ Application emails—including OTPs, temporary sign-in codes, and Citizen ID rec
 
 The script accepts a JSON `POST` containing `secret`, `to`, `subject`, `html`, and `fromName`. It must return JSON with `"success": true` only after `GmailApp.sendEmail` succeeds.
 
+Configure `.env` or your hosting provider with:
+
 ```env
 GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
 GMAIL_WEBHOOK_SECRET=use-a-long-random-secret
 GMAIL_WEBHOOK_TIMEOUT=20
 ```
 
-For Railway, add these values under the service's **Variables** (along with the normal `APP_KEY`, `APP_URL`, `ADMIN_EMAIL`, and database settings). Do not commit the webhook secret. Railway provides `PORT`; the checked-in `Procfile` and `nixpacks.toml` use it to start Laravel, and the start command runs `php artisan migrate --force` before serving requests. Railway redeploys when service variables change.
+For Railway, add these values under the service's **Variables** (along with the normal `APP_KEY`, `APP_URL`, `ADMIN_EMAIL`, and database settings). Do not commit the webhook secret. Railway redeploys when service variables change.
 
 For local development, set these values in `.env`, then run `php artisan config:clear`. Users can receive codes at any email address; they do not need Gmail.
 
@@ -116,7 +118,7 @@ While `APP_DEBUG=true`, the login and register pages also show what to fix. The 
 
 | What you see | What it means | Fix |
 |---|---|---|
-| "GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET must both be set" | The app has no configured webhook | Set both variables in `.env` or Railway Variables and reload/redeploy |
+| "Google Apps Script email webhook is not configured" | The app has no valid webhook URL or shared secret | Set a valid HTTPS Apps Script URL ending in `/exec` and the matching secret in `.env` or Railway Variables |
 | Webhook connection or timeout error | The app could not reach the endpoint | Check the URL ends in `/exec`, and that the web app allows access to anyone |
 | Webhook failed or did not confirm success | The endpoint rejected the request or Gmail did not send | Confirm the shared secret matches; inspect Apps Script executions and Gmail sending limits |
 | The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |

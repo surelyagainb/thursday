@@ -27,8 +27,10 @@ body::before{
   flex-direction:column;
   padding:18px 12px 14px;
   overflow:visible;
-  background:#EEF2F6;
+  border-right:1px solid #e2e8f0;
+  background:#fff;
   color:#0f294a;
+  box-shadow:0 1px 3px rgba(15,41,74,.04);
   transition:width .25s ease,flex-basis .25s ease;
 }
 .role-sidebar-brand{
@@ -39,7 +41,7 @@ body::before{
   gap:10px;
   margin:0;
   padding:0 8px 14px;
-  border-bottom:1px solid rgba(226,232,240,.7);
+  border-bottom:1px solid #e2e8f0;
   color:#0f294a;
   text-decoration:none;
 }
@@ -67,30 +69,36 @@ body::before{
 .role-sidebar-collapse{
   position:absolute;
   top:60px;
-  right:-14px;
+  right:-13px;
   z-index:101;
   display:grid;
-  width:28px;
-  height:28px;
-  min-width:28px;
-  min-height:28px;
+  width:26px;
+  height:26px;
+  min-width:26px;
+  min-height:26px;
   place-items:center;
   padding:0;
-  border:1px solid rgba(15,41,74,.16);
+  border:1px solid rgba(71,85,105,.16);
   border-radius:50%;
-  background:#0f294a;
-  color:#fff;
-  box-shadow:0 2px 8px rgba(15,23,42,.14);
+  background:rgba(248,250,252,.82);
+  color:#64748b;
+  box-shadow:0 1px 3px rgba(15,23,42,.08);
+  opacity:.72;
   cursor:pointer;
-  transition:background-color .15s ease,transform .25s ease;
+  transition:background-color .15s ease,border-color .15s ease,opacity .15s ease,transform .25s ease;
 }
-.role-sidebar-collapse:hover{background:#18385f}
+.role-sidebar-collapse:hover{
+  border-color:rgba(71,85,105,.28);
+  background:#fff;
+  opacity:1;
+}
 .role-sidebar-collapse:focus-visible,
 .role-sidebar-link:focus-visible{
   outline:2px solid #0f294a;
   outline-offset:2px;
 }
-.role-sidebar-collapse svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+.role-sidebar-collapse:focus-visible{opacity:1}
+.role-sidebar-collapse svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
 .role-sidebar-nav{
   display:flex;
   min-height:0;
@@ -106,7 +114,7 @@ body::before{
 .role-sidebar-section-label{
   margin:12px 0 2px;
   padding:0 14px;
-  color:#94a3b8;
+  color:#64748b;
   font-size:11px;
   font-weight:700;
   letter-spacing:.08em;
@@ -138,8 +146,8 @@ body::before{
   box-sizing:border-box;
   transition:background-color .16s ease,color .16s ease,border-color .16s ease;
 }
-.role-sidebar-link:hover{background:rgba(226,232,240,.5);color:#0f172a;text-decoration:none}
-.role-sidebar-link.active{border-color:#cbd5e1;background:#e2e8f0;color:#0f294a;font-weight:600;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+.role-sidebar-link:hover{background:#f8fafc;color:#0f294a;text-decoration:none}
+.role-sidebar-link.active{border-color:#dbe5f0;background:#eef3f9;color:#0f294a;font-weight:700;box-shadow:0 1px 2px rgba(15,41,74,.05)}
 .role-sidebar-icon{
   display:grid;
   width:32px;
@@ -167,9 +175,9 @@ body::before{
   flex:0 0 auto;
   margin:auto 12px 16px;
   padding:14px;
-  border:1px solid rgba(226,232,240,.9);
+  border:1px solid #e2e8f0;
   border-radius:16px;
-  background:rgba(255,255,255,.8);
+  background:#f8fafc;
   color:#334155;
   box-shadow:0 1px 2px rgba(15,23,42,.05);
 }
@@ -221,7 +229,7 @@ body::before{
   flex:0 0 auto;
   gap:4px;
   padding-top:12px;
-  border-top:1px solid rgba(255,255,255,.16);
+  border-top:1px solid #e2e8f0;
 }
 .role-sidebar-utilities form{min-width:0;margin:0}
 .role-sidebar-logout{font-family:inherit}
@@ -279,7 +287,7 @@ body::before{
   min-height:100vh;
   flex:1 1 0;
   flex-direction:column;
-  background:#EEF2F6;
+  background:var(--bg);
 }
 .role-workspace>.role-main,
 .role-workspace>.main-wrap,
@@ -303,10 +311,11 @@ html.sidebar-collapsed .role-sidebar-link{justify-content:center;gap:0;padding-r
 html.sidebar-collapsed .role-sidebar-label{flex:0 0 0;opacity:0}
 html.sidebar-collapsed .role-sidebar-utilities{justify-items:center}
 html.sidebar-collapsed .role-sidebar-section-label{display:none}
-html.sidebar-collapsed .role-sidebar-help{width:48px;margin: auto auto 4px;padding:6px}
+html.sidebar-collapsed .role-sidebar-help{width:48px;margin:auto auto 4px;padding:6px}
 html.sidebar-collapsed .role-sidebar-help-copy{display:none}
 html.sidebar-collapsed .role-sidebar-help-link{width:34px;min-height:34px;margin-top:0;padding:0}
 html.sidebar-collapsed .role-sidebar-help-label{display:none}
+
 .tooltip{
   position:absolute;
   z-index:1090;

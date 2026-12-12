@@ -20,15 +20,16 @@ class AppServiceProvider extends ServiceProvider
     /** Runs after everything is registered: app-wide setup (none yet). */
     public function boot(): void
     {
-        RateLimiter::for('login', function (Request $request) {
-            $identity = strtolower(trim((string) $request->input(
-                'identity',
-                $request->input('email', '')
-            )));
+        RateLimiter::for('citizen-id-recovery', function (Request $request) {
+            $email = mb_strtolower(trim((string) $request->input('email', '')));
 
             return [
-                Limit::perMinute(6)->by('identity:'.hash('sha256', $identity)),
-                Limit::perMinute(30)->by('ip:'.$request->ip()),
+                Limit::perMinutes(10, 10)->by(
+                    'citizen-id-email:'.hash('sha256', $email)
+                ),
+                Limit::perMinutes(10, 30)->by(
+                    'citizen-id-ip:'.$request->ip()
+                ),
             ];
         });
 

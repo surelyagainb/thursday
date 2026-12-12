@@ -12,8 +12,8 @@ class GoogleScriptEmailSender
         $url = trim((string) config('services.gmail_webhook.url'));
         $secret = (string) config('services.gmail_webhook.secret');
 
-        if ($url === '' || $secret === '') {
-            throw new RuntimeException('Google Apps Script email webhook is not configured. Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET.');
+        if (! self::isValidWebhookUrl($url) || $secret === '') {
+            throw new RuntimeException('Google Apps Script email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS web app URL ending in /exec and set GMAIL_WEBHOOK_SECRET.');
         }
 
         $response = Http::timeout((int) config('services.gmail_webhook.timeout', 20))
@@ -34,5 +34,14 @@ class GoogleScriptEmailSender
 
             throw new RuntimeException('Google Apps Script email webhook failed.'.$detail);
         }
+    }
+
+    public static function isValidWebhookUrl(string $url): bool
+    {
+        $parsedUrl = filter_var($url, FILTER_VALIDATE_URL) !== false ? parse_url($url) : false;
+
+        return \is_array($parsedUrl)
+            && strtolower((string) ($parsedUrl['scheme'] ?? '')) === 'https'
+            && preg_match('~/exec/?$~', (string) ($parsedUrl['path'] ?? '')) === 1;
     }
 }
