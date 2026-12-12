@@ -93,11 +93,15 @@ class EmailOtpService
         }
 
         try {
-            $this->emailSender->send($email, 'Your Victoria Citizen Account Temporary Sign-In Code', view('emails.temporary-password', [
-                'name' => $name,
-                'email' => $email,
-                'temporaryPassword' => $temporaryPassword,
-            ])->render());
+            $this->emailSender->send(
+                $email,
+                'Your Victoria Citizen Account Temporary Sign-In Code',
+                view('emails.temporary-password', [
+                    'name' => $name,
+                    'email' => $email,
+                    'temporaryPassword' => $temporaryPassword,
+                ])->render()
+            );
         } catch (Throwable $exception) {
             report($exception);
             app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
@@ -110,9 +114,11 @@ class EmailOtpService
 
     private function assertWebhookIsSetUp(): void
     {
-        if (trim((string) config('services.gmail_webhook.url')) === ''
-            || trim((string) config('services.gmail_webhook.secret')) === '') {
-            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL and GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
+        $url = trim((string) config('services.gmail_webhook.url'));
+        $secret = (string) config('services.gmail_webhook.secret');
+
+        if (! GoogleScriptEmailSender::isValidWebhookUrl($url) || trim($secret) === '') {
+            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS web app URL ending in /exec and set GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
         }
     }
 
@@ -133,10 +139,11 @@ class EmailOtpService
 
         $hint = match (true) {
             str_contains($text, 'not configured')
-                => 'Set GMAIL_WEBHOOK_URL in Railway or .env to the deployed HTTPS Apps Script URL ending in /exec, and set the matching shared secret.',
+                => 'Set GMAIL_WEBHOOK_URL in Railway or .env to a valid HTTPS Apps Script URL ending in /exec, and set the matching GMAIL_WEBHOOK_SECRET.',
             str_contains($text, 'connection could not be established'), str_contains($text, 'timed out'),
-            str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo'), str_contains($text, 'php_network')
-                => 'Railway could not reach the webhook. Check that the Apps Script is deployed as a web app accessible to anyone and that GMAIL_WEBHOOK_URL ends in /exec.',
+            str_contains($text, 'unable to connect'), str_contains($text, 'getaddrinfo'),
+            str_contains($text, 'php_network'), str_contains($text, 'could not resolve')
+                => 'The app could not reach the webhook. Check Railway network access, the Apps Script deployment URL, and that the web app allows access to anyone.',
             str_contains($text, 'webhook failed'), str_contains($text, 'http request returned status code')
                 => 'The webhook rejected the request or Gmail could not send it. Check the shared secret, Apps Script execution log, and Gmail sending quota.',
             default

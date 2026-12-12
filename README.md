@@ -26,7 +26,7 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Configure the email webhook and `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set your Gmail SMTP values and `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -50,7 +50,7 @@ Citizens sign in with their registered email. SB members and administrators can 
 
 Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
-Application emails—including OTPs, temporary sign-in codes, and Citizen ID recovery messages—are delivered through a Google Apps Script webhook. Deploy the script as a web app that executes as the Gmail owner and allows access to anyone.
+Email OTPs and temporary account passwords are sent through a Google Apps Script webhook. Deploy the script as a web app that executes as the Gmail owner and allows access to anyone.
 
 1. Sign in to the Google account that should send system emails and create a project at https://script.google.com.
 2. Add this handler to the script:
@@ -89,37 +89,40 @@ Application emails—including OTPs, temporary sign-in codes, and Citizen ID rec
    }
    ```
 
-3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in the app environment. Do not put the secret in the script source or commit it.
-4. Choose **Deploy > New deployment > Web app**. Set **Execute as** to your account and **Who has access** to **Anyone**, then deploy and authorize Gmail access. Copy the web app URL ending in `/exec`. If you change the script later, edit the existing deployment and deploy a new version.
+3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in Railway. Do not put the secret in the script source or commit it.
+4. Choose **Deploy > New deployment > Web app**. Set **Execute as** to your account and **Who has access** to **Anyone**, authorize Gmail access, and copy the web app URL ending in `/exec`. If you change the script later, deploy a new version.
 
 The script accepts a JSON `POST` containing `secret`, `to`, `subject`, `html`, and `fromName`. It must return JSON with `"success": true` only after `GmailApp.sendEmail` succeeds.
 
-Configure `.env` or your hosting provider with:
+In Railway, add these under the service's **Variables**:
 
 ```env
 GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
-GMAIL_WEBHOOK_SECRET=use-a-long-random-secret
+GMAIL_WEBHOOK_SECRET=the-same-long-random-secret
 GMAIL_WEBHOOK_TIMEOUT=20
 ```
 
-For Railway, add these values under the service's **Variables** (along with the normal `APP_KEY`, `APP_URL`, `ADMIN_EMAIL`, and database settings). Do not commit the webhook secret. Railway redeploys when service variables change.
+Railway redeploys when variables change. Keep the webhook secret private. The service's Nixpacks build clears Laravel's config cache; for local development, run `php artisan config:clear` after changing `.env`.
 
-For local development, set these values in `.env`, then run `php artisan config:clear`. Users can receive codes at any email address; they do not need Gmail.
+To test the configured webhook from the app environment, run `php artisan mail:test someone@example.com`. A successful command means the webhook confirmed delivery; check the recipient inbox and Spam folder. Other account emails that do not use OTPs still use the Laravel SMTP settings below.
 
-### If the code does not arrive
-
-Run this in the terminal to check the webhook configuration and send a test email:
-
+```env
+MAIL_MAILER=smtp
+MAIL_SCHEME=null
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_USERNAME=your-gmail@gmail.com
+MAIL_PASSWORD="abcd efgh ijkl mnop"
+MAIL_FROM_ADDRESS=your-gmail@gmail.com
+MAIL_FROM_NAME="Victoria Admin"
 ```
-php artisan mail:test someone@example.com
-```
 
-While `APP_DEBUG=true`, the login and register pages also show what to fix. The full technical error is always written to `storage/logs/laravel.log`.
+While `APP_DEBUG=true`, login and registration pages show webhook setup hints. Full technical errors are written to `storage/logs/laravel.log`.
 
 | What you see | What it means | Fix |
 |---|---|---|
-| "Google Apps Script email webhook is not configured" | The app has no valid webhook URL or shared secret | Set a valid HTTPS Apps Script URL ending in `/exec` and the matching secret in `.env` or Railway Variables |
-| Webhook connection or timeout error | The app could not reach the endpoint | Check the URL ends in `/exec`, and that the web app allows access to anyone |
+| "Google Apps Script email webhook is not configured" | The URL or shared secret is missing or invalid | Set a valid HTTPS Apps Script URL ending in `/exec` and the matching secret in Railway Variables |
+| Webhook connection or timeout error | The app could not reach the endpoint | Check the URL, timeout, and that the web app allows access to anyone |
 | Webhook failed or did not confirm success | The endpoint rejected the request or Gmail did not send | Confirm the shared secret matches; inspect Apps Script executions and Gmail sending limits |
 | The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
 

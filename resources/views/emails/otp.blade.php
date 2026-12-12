@@ -12,10 +12,16 @@
         <p style="line-height:1.6;margin:0 0 12px">
             @if(($purpose ?? '') === 'password_reset')
                 Use this 6-digit code to verify your identity and set a new password for your account.
-            @elseif(($purpose ?? '') === 'masterlist_activation')
+            @elseif(in_array($purpose ?? '', ['masterlist_activation', 'citizen_activation'], true))
                 Use this 6-digit code to activate your Municipal account and set your password.
-            @else
+            @elseif(($purpose ?? '') === 'citizen_registration')
+                Use this 6-digit code to verify your email address and finish creating your Victoria citizen account.
+            @elseif(($purpose ?? '') === 'staff_registration')
                 Use this 6-digit code to verify your email address for your Municipal Staff registration. Your account will need admin approval.
+            @elseif(in_array($purpose ?? '', ['account_email', 'account_mobile'], true))
+                Use this 6-digit code to confirm the contact information change requested for your Victoria account.
+            @else
+                Use this 6-digit code to verify your email address for your Victoria account.
             @endif
         </p>
         <div style="margin:22px 0;padding:18px;background:#eef3fa;border:1px solid #d5e0f0;border-radius:10px;text-align:center;font-size:32px;font-weight:bold;letter-spacing:8px;color:#0b2a5b">{{ $code }}</div>

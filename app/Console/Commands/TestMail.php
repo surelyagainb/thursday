@@ -32,7 +32,7 @@ class TestMail extends Command
             $this->warn('Configuration is cached. After changing environment variables, run: php artisan config:clear');
         }
 
-        if (! $isValidUrl || ! $secret) {
+        if (! $isValidUrl || trim($secret) === '') {
             $this->error('GMAIL_WEBHOOK_URL must be a valid HTTPS web app URL ending in /exec, and GMAIL_WEBHOOK_SECRET must be set.');
 
             return self::FAILURE;
@@ -53,10 +53,10 @@ class TestMail extends Command
                 'Victoria webhook email test',
                 '<p>This is a test email from the Victoria system. If you can read this, the email webhook works.</p>'
             );
-        } catch (Throwable $e) {
-            report($e);
-            $this->error('FAILED: '.$e->getMessage());
-            $this->warn('Check GMAIL_WEBHOOK_URL, the shared secret, the Apps Script deployment access, and the Apps Script execution log.');
+        } catch (Throwable $exception) {
+            report($exception);
+            $this->error('FAILED: '.$exception->getMessage());
+            $this->warn('Check GMAIL_WEBHOOK_URL, the shared secret, Apps Script deployment access, and the Apps Script execution log.');
 
             return self::FAILURE;
         }
