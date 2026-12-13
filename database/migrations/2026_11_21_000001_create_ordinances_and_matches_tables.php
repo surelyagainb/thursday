@@ -13,7 +13,7 @@ return new class extends Migration
         Schema::create('ordinances', function (Blueprint $t) {
             $t->id();
             $t->string('number', 40)->nullable()->unique();   // e.g. "DEMO-001"
-            $t->text('title');
+            $t->string('title');
             $t->string('category', 20)->index();               // one of the keys in config/concerns.php
             $t->json('keywords');                              // words that signal this ordinance
             $t->text('summary')->nullable();

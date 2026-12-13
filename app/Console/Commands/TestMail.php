@@ -29,14 +29,19 @@ class TestMail extends Command
             ['Test recipient', $to ?: '(not set)'],
         ]);
 
-        if (app()->configurationIsCached()) $this->warn('The configuration is cached, so changes in .env are ignored. Run: php artisan config:clear');
+        if (app()->configurationIsCached()) {
+            $this->warn('The configuration is cached, so changes in .env are ignored. Run: php artisan config:clear');
+        }
         if (! GoogleScriptEmailSender::isValidWebhookUrl($url)) {
             $this->warn('Set GMAIL_WEBHOOK_URL to the deployed Google Apps Script HTTPS URL ending in /exec.');
         }
-        if ($secret === '') $this->warn('Set GMAIL_WEBHOOK_SECRET to the shared secret configured by the Apps Script.');
+        if ($secret === '') {
+            $this->warn('Set GMAIL_WEBHOOK_SECRET to the shared secret configured by the Apps Script.');
+        }
 
         if (! $to) {
             $this->error('No test recipient is configured. Run: php artisan mail:test someone@example.com');
+
             return self::FAILURE;
         }
 
@@ -54,24 +59,13 @@ class TestMail extends Command
             $this->error('FAILED: '.$e->getMessage());
             $this->line('');
             $this->warn('What it probably means:');
-            $this->line(preg_replace('/^We could not send the verification email\. | \[Technical detail:.*$/s', '', $this->hintFor($e)));
+            $this->line(preg_replace('/^We could not send the verification email\. | \[Technical detail:.*$/s', '', EmailOtpService::explain($e)));
 
             return self::FAILURE;
         }
 
-        $this->info('Sent. Check the inbox (and the Spam folder) of '.$to.'.');
+        $this->info('The webhook confirmed the email was sent. Check the inbox (and Spam folder) of '.$to.'.');
 
         return self::SUCCESS;
-    }
-
-    /** The same plain-language hint used on the login page (always in debug wording here). */
-    private function hintFor(Throwable $e): string
-    {
-        $previous = config('app.debug');
-        config(['app.debug' => true]);
-        $hint = EmailOtpService::explain($e);
-        config(['app.debug' => $previous]);
-
-        return $hint;
     }
 }
