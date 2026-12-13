@@ -8,7 +8,7 @@ use App\Models\Concern;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\SimpleReportPdf;
-use App\Support\SimpleSpreadsheetXlsx;
+use App\Support\ExportSecurity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -31,28 +31,24 @@ class BarangayController extends Controller
     public function exportCsv(Request $request)
     {
         $barangays = $this->filteredBarangays($request)->get();
-        AuditLogger::security('Barangays CSV exported', $barangays->count().' records');
+        $rows = $barangays->map(fn (Barangay $barangay) => [
+            $barangay->name,
+            $barangay->latitude,
+            $barangay->longitude,
+            $barangay->is_active ? 'Active' : 'Inactive',
+        ])->all();
+        $csv = ExportSecurity::renderCsv(['Name', 'Latitude', 'Longitude', 'Status'], $rows);
+        ExportSecurity::audit('CSV', 'Barangays', $request->query(), $barangays->count(), $csv);
 
-        return response()->streamDownload(function () use ($barangays) {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Name', 'Latitude', 'Longitude', 'Status'], ',', '"', '');
-            foreach ($barangays as $barangay) {
-                $values = [
-                    $barangay->name,
-                    $barangay->latitude,
-                    $barangay->longitude,
-                    $barangay->is_active ? 'Active' : 'Inactive',
-                ];
-                fputcsv($output, array_map(fn ($value) => $this->csvSafe((string) $value), $values), ',', '"', '');
-            }
-            fclose($output);
-        }, 'barangays-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="barangays-'.now()->format('Y-m-d').'.csv"',
+        ]);
     }
 
     public function exportPdf(Request $request)
     {
         $barangays = $this->filteredBarangays($request)->get();
-        AuditLogger::security('Barangays PDF exported', $barangays->count().' records');
         $rows = $barangays->map(fn (Barangay $barangay) => [
             $barangay->name,
             (string) $barangay->latitude,
@@ -66,35 +62,14 @@ class BarangayController extends Controller
             ['label' => 'Status', 'width' => 100],
         ], $rows, [
             'Generated: '.now()->format('Y-m-d H:i:s'),
+            'Applied filters: '.json_encode($request->query(), JSON_UNESCAPED_SLASHES),
             'Records: '.$barangays->count(),
         ]);
+        ExportSecurity::audit('PDF', 'Barangays', $request->query(), $barangays->count(), $pdf);
 
         return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="barangays-'.now()->format('Y-m-d').'.pdf"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
-    }
-
-    public function exportExcel(Request $request)
-    {
-        $barangays = $this->filteredBarangays($request)->get();
-        AuditLogger::security('Barangays Excel exported', $barangays->count().' records');
-        $rows = $barangays->map(fn (Barangay $barangay) => [
-            $barangay->name,
-            $barangay->latitude,
-            $barangay->longitude,
-            $barangay->is_active ? 'Active' : 'Inactive',
-        ])->all();
-
-        return response(SimpleSpreadsheetXlsx::render(
-            'Barangays',
-            ['Name', 'Latitude', 'Longitude', 'Status'],
-            $rows,
-        ), 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="barangays-'.now()->format('Y-m-d').'.xlsx"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
@@ -110,11 +85,6 @@ class BarangayController extends Controller
             ->when($status === 'active', fn ($query) => $query->where('is_active', true))
             ->when($status === 'inactive', fn ($query) => $query->where('is_active', false))
             ->orderBy('name');
-    }
-
-    private function csvSafe(string $value): string
-    {
-        return preg_match('/^[\s]*[=+\-@]/', $value) ? "'".$value : $value;
     }
 
     public function store(Request $request)

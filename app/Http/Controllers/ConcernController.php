@@ -530,7 +530,7 @@ class ConcernController extends Controller
 
     public function ordinance(Ordinance $ordinance)
     {
-        abort_unless(in_array($ordinance->status, Ordinance::CITIZEN_STATUSES, true), 404);
+        abort_unless($ordinance->isVisibleToCitizens(), 404);
 
         $fileAvailable = $ordinance->file_path && Storage::disk('local')->exists($ordinance->file_path);
 
@@ -540,7 +540,7 @@ class ConcernController extends Controller
     public function previewOrdinance(Ordinance $ordinance)
     {
         if (! auth()->check() || auth()->user()?->role === 'citizen') {
-            abort_unless(in_array($ordinance->status, Ordinance::CITIZEN_STATUSES, true), 404);
+            abort_unless($ordinance->isVisibleToCitizens(), 404);
         }
 
         $fileAvailable = $ordinance->file_path && Storage::disk('local')->exists($ordinance->file_path);
@@ -548,13 +548,20 @@ class ConcernController extends Controller
             ? basename($ordinance->file_name ?: $ordinance->file_path)
             : ($ordinance->number ?: 'ordinance');
         $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', $name);
-        if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'pdf') {
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (! in_array($extension, ['pdf', 'doc', 'docx'], true)) {
             $name .= '.pdf';
+            $extension = 'pdf';
         }
 
+        $contentType = match ($extension) {
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            default => 'application/pdf',
+        };
         $headers = [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="'.$name.'"',
+            'Content-Type' => $contentType,
+            'Content-Disposition' => ($extension === 'pdf' ? 'inline' : 'attachment').'; filename="'.$name.'"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ];
@@ -568,12 +575,12 @@ class ConcernController extends Controller
 
     public function downloadOrdinance(Ordinance $ordinance)
     {
-        abort_unless(in_array($ordinance->status, Ordinance::CITIZEN_STATUSES, true), 404);
+        abort_unless($ordinance->isVisibleToCitizens(), 404);
 
         if ($ordinance->file_path && Storage::disk('local')->exists($ordinance->file_path)) {
             $name = $ordinance->file_name ?: basename($ordinance->file_path);
             $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-            if ($extension !== 'pdf') {
+            if (! in_array($extension, ['pdf', 'doc', 'docx'], true)) {
                 $name .= '.pdf';
             }
             return Storage::disk('local')->download($ordinance->file_path, $name);

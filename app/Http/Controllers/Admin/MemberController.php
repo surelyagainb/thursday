@@ -20,9 +20,9 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Carbon;
 use App\Support\PasswordPolicy;
-use App\Support\PsnFormatter;
 use App\Support\TemporaryPasswordGenerator;
 use App\Support\SimpleReportPdf;
+use App\Support\ExportSecurity;
 use App\Support\SimpleSpreadsheetXlsx;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -202,10 +202,7 @@ class MemberController extends Controller
             'skipped' => $skipped,
             'failed' => $failed,
         ]);
-        return back()->with(
-            'status',
-            "Inserted: {$inserted} | Skipped Duplicates: {$skipped} | Failed Rows: ".count($failed)
-        );
+        return back();
     }
 
     public function citizenCsvTemplate()
@@ -272,12 +269,9 @@ class MemberController extends Controller
             return back()->withErrors(['personnel_import_file' => 'Import no more than 1,000 personnel records at a time.']);
         }
 
-        $validOffices = [
-            'menro',
-            'committee on environmental protection',
-            'municipal engineering',
-            'sanitation inspectorate',
-        ];
+        $validOffices = collect(config('admin.personnel_offices', []))
+            ->map(fn (string $office) => mb_strtolower(trim($office)))
+            ->all();
         $seenIds = [];
         $seenEmails = [];
         $inserted = 0;
@@ -325,7 +319,7 @@ class MemberController extends Controller
                 $rowErrors[] = "Invalid email '{$row['email']}': use a valid RFC-style email address.";
             }
             if (! in_array($officeKey, $validOffices, true)) {
-                $rowErrors[] = "Invalid office_or_committee '{$row['office_or_committee']}': use MENRO, Committee on Environmental Protection, Municipal Engineering, or Sanitation Inspectorate.";
+                $rowErrors[] = "Invalid office_or_committee '{$row['office_or_committee']}': use one of the listed Municipal Offices or Sangguniang Bayan Standing Committees.";
             }
 
             $idKey = mb_strtolower($employeeId);
@@ -408,14 +402,6 @@ class MemberController extends Controller
                 $emailFailures++;
             }
         }
-        if ($credentials !== []) {
-            session()->put('account_import_credentials', [
-                'created_at' => now()->timestamp,
-                'expires_at' => now()->addMinutes(15)->timestamp,
-                'accounts' => $credentials,
-            ]);
-        }
-
         AuditLogger::security(
             'Staff/SB personnel bulk import',
             "Inserted: {$inserted}; Skipped duplicates: {$skipped}; Failed rows: ".count($failed).'; import_type=personnel'
@@ -427,19 +413,11 @@ class MemberController extends Controller
             'failed' => $failed,
         ]);
 
-        $status = "Inserted: {$inserted} | Skipped Duplicates: {$skipped} | Failed Rows: ".count($failed);
-        if ($emailFailures > 0) {
-            $status .= " | Welcome email failures: {$emailFailures}";
-        }
-        if ($credentials !== []) {
-            $status .= ' | Temporary credentials are available for 15 minutes.';
-        }
-        return back()->with('status', $status);
+        return back();
     }
 
     public function importCitizens(Request $request, EmailOtpService $otpService)
     {
-        session()->forget('account_import_credentials');
         $request->validate([
             'account_role' => ['required', Rule::in(['citizen', 'staff', 'sb_member', 'admin'])],
             'accounts_csv' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:2048'],
@@ -816,108 +794,12 @@ class MemberController extends Controller
                 $emailFailures++;
             }
         }
-        if ($result['credentials'] !== []) {
-            session()->put('account_import_credentials', [
-                'created_at' => now()->timestamp,
-                'expires_at' => now()->addMinutes(15)->timestamp,
-                'accounts' => $result['credentials'],
-            ]);
-        }
-
         $status = $result['added'].' account(s) added and '.$result['updated'].' matching account(s) updated. Sign in with the temporary password, verify the email code, then set a new password.';
-        if ($result['credentials'] !== []) {
-            $status .= ' Download the credential slips within 15 minutes.';
-        }
         if ($emailFailures > 0) {
             $status .= " Welcome email failed for {$emailFailures} account(s); download and distribute those credentials manually.";
         }
 
         return back()->with('status', $status);
-    }
-
-    public function exportCredentialSlipsExcel(Request $request)
-    {
-        $accounts = $this->credentialSlipAccounts();
-        if ($accounts === null) {
-            return redirect()->route('admin.members.index')->withErrors([
-                'account_import' => 'The credential slips have expired. Import the accounts again to generate new slips.',
-            ]);
-        }
-
-        $rows = array_map(fn (array $account) => [
-            $account['name'],
-            $account['username'],
-            $account['email'],
-            config("admin.roles.{$account['role']}.label", $account['role']),
-            $account['temporary_password'],
-            'Verify email code, then change password at first sign-in',
-        ], $accounts);
-        $xlsx = SimpleSpreadsheetXlsx::render('Credential Slips', [
-            'Full Name', 'Username', 'Email', 'Role', 'Temporary Password', 'Next Step',
-        ], $rows);
-
-        AuditLogger::security('Account credential slips exported', count($accounts).' accounts');
-
-        return response($xlsx, 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="account-credential-slips-'.now()->format('Y-m-d').'.xlsx"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
-    }
-
-    public function exportCredentialSlipsPdf(Request $request)
-    {
-        $accounts = $this->credentialSlipAccounts();
-        if ($accounts === null) {
-            return redirect()->route('admin.members.index')->withErrors([
-                'account_import' => 'The credential slips have expired. Import the accounts again to generate new slips.',
-            ]);
-        }
-
-        $rows = array_map(fn (array $account) => [
-            $account['name'],
-            $account['username'],
-            $account['email'],
-            config("admin.roles.{$account['role']}.label", $account['role']),
-            $account['temporary_password'],
-        ], $accounts);
-        $pdf = SimpleReportPdf::render('Account Credential Slips', [
-            ['label' => 'Full Name', 'width' => 28],
-            ['label' => 'Username', 'width' => 18],
-            ['label' => 'Email', 'width' => 24],
-            ['label' => 'Role', 'width' => 12],
-            ['label' => 'Temporary Password', 'width' => 18],
-        ], $rows, [
-            'Confidential: distribute directly to the account holder.',
-            'Verify the emailed code, then replace the temporary password immediately.',
-        ]);
-
-        AuditLogger::security('Account credential slips exported', count($accounts).' accounts');
-
-        return response($pdf, 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="account-credential-slips-'.now()->format('Y-m-d').'.pdf"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
-    }
-
-    private function credentialSlipAccounts(): ?array
-    {
-        $data = session('account_import_credentials');
-        if (
-            ! is_array($data)
-            || ! isset($data['expires_at'], $data['accounts'])
-            || (int) $data['expires_at'] < now()->timestamp
-            || ! is_array($data['accounts'])
-        ) {
-            session()->forget('account_import_credentials');
-
-            return null;
-        }
-
-        return $data['accounts'];
     }
 
     public function store(Request $request, EmailOtpService $otpService)
@@ -1170,11 +1052,6 @@ class MemberController extends Controller
     public function update(Request $request, User $member, EmailOtpService $otpService)
     {
         $request->merge(['email' => strtolower(trim((string) $request->input('email', '')))]);
-        if ($member->role === 'citizen') {
-            $rawPsn = (string) $request->input('psn', '');
-            $request->merge(['psn' => PsnFormatter::normalize($rawPsn) ?? $rawPsn]);
-        }
-
         $rules = [
             'name' => ['required','string','max:120'],
             'username' => ['required','string','alpha_dash','max:60','unique:users,username,'.$member->id],
@@ -1192,14 +1069,6 @@ class MemberController extends Controller
                 'string',
                 'max:60',
                 Rule::exists('barangays', 'name'),
-            ];
-        }
-        if ($member->role === 'citizen') {
-            $rules['psn'] = [
-                $member->psn ? 'required' : 'nullable',
-                'string',
-                'regex:/^\d{4}-\d{4}-\d{4}$/',
-                Rule::unique('users', 'psn')->ignore($member->id),
             ];
         }
         if ($member->isSbMember()) {
@@ -1238,7 +1107,6 @@ class MemberController extends Controller
             'mobile' => $data['mobile'] ?? null,
             'id_number' => $data['id_number'] ?? null,
             'birthdate' => $data['birthdate'] ?? null,
-            ...($member->role === 'citizen' ? ['psn' => $data['psn']] : []),
             'is_victoria_masterlist' => $member->role === 'citizen' && $member->is_victoria_masterlist
                 && ($data['role'] ?? $member->role) === 'citizen',
         ];
@@ -1490,30 +1358,6 @@ class MemberController extends Controller
     public function exportCsv(Request $request)
     {
         $members = $this->filteredMembers($request)->get();
-        AuditLogger::security('Accounts CSV exported', $members->count().' accounts');
-
-        return response()->streamDownload(function () use ($members) {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Name', 'Username', 'Email', 'Role', 'Status', 'Barangay'], ',', '"', '');
-            foreach ($members as $member) {
-                $values = [
-                    $member->name,
-                    $member->username,
-                    $member->email,
-                    $member->roleLabel(),
-                    $member->status,
-                    $member->barangay?->name,
-                ];
-                fputcsv($output, array_map(fn ($value) => $this->csvSafe((string) $value), $values), ',', '"', '');
-            }
-            fclose($output);
-        }, 'accounts-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-    }
-
-    public function exportExcel(Request $request)
-    {
-        $members = $this->filteredMembers($request)->get();
-        AuditLogger::security('Accounts Excel exported', $members->count().' accounts');
         $rows = $members->map(fn (User $member) => [
             $member->name,
             $member->username,
@@ -1522,16 +1366,12 @@ class MemberController extends Controller
             $member->status,
             $member->barangay?->name,
         ])->all();
+        $csv = ExportSecurity::renderCsv(['Name', 'Username', 'Email', 'Role', 'Status', 'Barangay'], $rows);
+        ExportSecurity::audit('CSV', 'Accounts', $request->query(), $members->count(), $csv);
 
-        return response(SimpleSpreadsheetXlsx::render(
-            'Accounts',
-            ['Name', 'Username', 'Email', 'Role', 'Status', 'Barangay'],
-            $rows,
-        ), 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="accounts-'.now()->format('Y-m-d').'.xlsx"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="accounts-'.now()->format('Y-m-d').'.csv"',
         ]);
     }
 
@@ -1549,22 +1389,11 @@ class MemberController extends Controller
                 $where->where('name','like',$like)
                     ->orWhere('username','like',$like)
                     ->orWhere('email','like',$like)
-                    ->orWhere('id_number','like',$like)
-                    ->orWhere('psn','like',$like);
-
-                $psnDigits = PsnFormatter::digits($q);
-                if ($psnDigits !== '') {
-                    $where->orWhereRaw("REPLACE(psn, '-', '') LIKE ?", ['%'.$psnDigits.'%']);
-                }
+                    ->orWhere('id_number','like',$like);
             }))
             ->when($role && in_array($role,['citizen','staff','sb_member','admin'],true), fn ($query) => $query->where('role',$role))
             ->when($status && in_array($status,[User::STATUS_ACTIVE, User::STATUS_PENDING, User::STATUS_INACTIVE, User::STATUS_SUSPENDED],true), fn ($query) => $query->where('status',$status))
             ->orderByDesc('is_active')->orderBy('name');
-    }
-
-    private function csvSafe(string $value): string
-    {
-        return preg_match('/^[\s]*[=+\-@]/', $value) ? "'".$value : $value;
     }
 
     /** Remove an account. Administrator accounts (including your own) cannot be removed here. */

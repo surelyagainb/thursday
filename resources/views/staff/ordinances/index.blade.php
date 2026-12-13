@@ -115,7 +115,7 @@
     </div>
     <div class="ordinance-form-field ordinance-form-span-two">
       <label for="nTitleIn">Title *</label>
-      <textarea id="nTitleIn" class="ordinance-title-input {{ $errors->has('title') ? 'invalid' : '' }}" name="title" rows="3" maxlength="255" placeholder="Enter the full ordinance title" @if($errors->has('title')) aria-invalid="true" aria-describedby="nTitleError" @endif>{{ old('title') }}</textarea>
+      <textarea id="nTitleIn" class="ordinance-title-input {{ $errors->has('title') ? 'invalid' : '' }}" name="title" rows="3" maxlength="300" placeholder="Enter the full ordinance title" @if($errors->has('title')) aria-invalid="true" aria-describedby="nTitleError" @endif>{{ old('title') }}</textarea>
       @error('title')<div class="error show" id="nTitleError" role="alert">{{ $message }}</div>@enderror
     </div>
 
@@ -145,13 +145,13 @@
     </div>
 
     <div class="ordinance-form-field ordinance-form-span-two">
-      <label for="nFile">Ordinance PDF</label>
+      <label for="nFile">Ordinance Document (PDF or Word) *</label>
       <div class="ordinance-file-control" data-file-picker>
         <div class="ordinance-file-row">
-          <input type="file" id="nFile" name="file" accept=".pdf,application/pdf" required class="{{ $errors->has('file') ? 'invalid' : '' }}" @if($errors->has('file')) aria-invalid="true" aria-describedby="nFileError" @endif data-file-input>
+          <input type="file" id="nFile" name="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required class="{{ $errors->has('file') ? 'invalid' : '' }}" @if($errors->has('file')) aria-invalid="true" aria-describedby="nFileError" @endif data-file-input>
           <button class="btn small-btn ordinance-file-clear" type="button" data-file-clear hidden>Remove selected file</button>
         </div>
-        <p class="hint ordinance-file-hint" data-file-status aria-live="polite">Choose a PDF up to 20 MB.</p>
+        <p class="hint ordinance-file-hint" data-file-status aria-live="polite">Choose a PDF or Word file (.pdf, .doc, .docx) up to 20 MB.</p>
       </div>
       @error('file')<div class="error show" id="nFileError" role="alert">{{ $message }}</div>@enderror
     </div>

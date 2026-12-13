@@ -115,10 +115,10 @@ class EmailOtpService
     private function assertWebhookIsSetUp(): void
     {
         $url = trim((string) config('services.gmail_webhook.url'));
-        $secret = (string) config('services.gmail_webhook.secret');
+        $secret = trim((string) config('services.gmail_webhook.secret'));
 
-        if (! GoogleScriptEmailSender::isValidWebhookUrl($url) || trim($secret) === '') {
-            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS web app URL ending in /exec and set GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
+        if (! GoogleScriptEmailSender::isValidWebhookUrl($url) || $secret === '') {
+            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS Apps Script URL ending in /exec and set GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
         }
     }
 

@@ -4,9 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
-use App\Services\AuditLogger;
 use App\Support\SimpleReportPdf;
-use App\Support\SimpleSpreadsheetXlsx;
+use App\Support\ExportSecurity;
 use Illuminate\Http\Request;
 
 /** Admin page for the audit trail and history, plus filtered exports. */
@@ -84,11 +83,17 @@ class AuditController extends Controller
         $user = trim((string) $request->query('user'));
         $dateFilters = $this->filters($request);
         $rows = $this->filteredLogs($tab, $q, $user, $dateFilters)->get();
-        AuditLogger::security('Audit log PDF exported', ucfirst($tab === 'audit' ? 'audit trail' : 'history').' · '.$rows->count().' events');
 
         $filename = ($tab === 'audit' ? 'audit-trail' : 'history').'-'.now()->format('Y-m-d').'.pdf';
 
-        return response($this->buildPdf($rows, $tab, $q, $user, $dateFilters), 200, [
+        $pdf = $this->buildPdf($rows, $tab, $q, $user, $dateFilters);
+        ExportSecurity::audit('PDF', ucfirst($tab === 'audit' ? 'Audit trail' : 'History'), [
+            'q' => $q,
+            'user' => $user,
+            'start_date' => $dateFilters['start_date'] ?? '',
+            'end_date' => $dateFilters['end_date'] ?? '',
+        ], $rows->count(), $pdf);
+        return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$filename.'"',
             'Cache-Control' => 'private, no-store',
@@ -103,52 +108,24 @@ class AuditController extends Controller
         $user = trim((string) $request->query('user'));
         $dateFilters = $this->filters($request);
         $rows = $this->filteredLogs($tab, $q, $user, $dateFilters)->get();
-        AuditLogger::security('Audit log CSV exported', ucfirst($tab === 'audit' ? 'audit trail' : 'history').' · '.$rows->count().' events');
-
-        return response()->streamDownload(function () use ($rows) {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Event', 'User', 'Target', 'Time', 'IP address'], ',', '"', '');
-            foreach ($rows as $row) {
-                $values = [
-                    $row->event,
-                    $row->actor_name,
-                    $row->detail,
-                    $row->created_at?->format('Y-m-d H:i:s'),
-                    $row->ip_address,
-                ];
-                fputcsv($output, array_map(fn ($value) => $this->csvSafe((string) $value), $values), ',', '"', '');
-            }
-            fclose($output);
-        }, ($tab === 'audit' ? 'audit-trail' : 'history').'-'.now()->format('Y-m-d').'.csv', [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-        ]);
-    }
-
-    public function exportExcel(Request $request)
-    {
-        $tab = $this->tab($request);
-        $q = trim((string) $request->query('q'));
-        $user = trim((string) $request->query('user'));
-        $dateFilters = $this->filters($request);
-        $rows = $this->filteredLogs($tab, $q, $user, $dateFilters)->get();
-        AuditLogger::security('Audit log Excel exported', ucfirst($tab === 'audit' ? 'audit trail' : 'history').' · '.$rows->count().' events');
-        $data = $rows->map(fn ($row) => [
+        $csvRows = $rows->map(fn ($row) => [
             $row->event,
             $row->actor_name,
             $row->detail,
             $row->created_at?->format('Y-m-d H:i:s'),
             $row->ip_address,
         ])->all();
+        $csv = ExportSecurity::renderCsv(['Event', 'User', 'Target', 'Time', 'IP address'], $csvRows);
+        ExportSecurity::audit('CSV', ucfirst($tab === 'audit' ? 'Audit trail' : 'History'), [
+            'q' => $q,
+            'user' => $user,
+            'start_date' => $dateFilters['start_date'] ?? '',
+            'end_date' => $dateFilters['end_date'] ?? '',
+        ], $rows->count(), $csv);
 
-        return response(SimpleSpreadsheetXlsx::render(
-            $tab === 'audit' ? 'Audit trail' : 'History',
-            ['Event', 'User', 'Target', 'Time', 'IP address'],
-            $data,
-        ), 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.($tab === 'audit' ? 'audit-trail' : 'history').'-'.now()->format('Y-m-d').'.xlsx"',
-            'Cache-Control' => 'private, no-store',
-            'X-Content-Type-Options' => 'nosniff',
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.($tab === 'audit' ? 'audit-trail' : 'history').'-'.now()->format('Y-m-d').'.csv"',
         ]);
     }
 
@@ -162,11 +139,6 @@ class AuditController extends Controller
                     ->orWhere('actor_name', 'like', $like);
             }))
             ->when($user !== '', fn ($query) => $query->where('actor_name', 'like', '%'.$user.'%'));
-    }
-
-    private function csvSafe(string $value): string
-    {
-        return preg_match('/^[\s]*[=+\-@]/', $value) ? "'".$value : $value;
     }
 
     private function buildPdf($rows, string $tab, string $search, string $user, array $dateFilters): string

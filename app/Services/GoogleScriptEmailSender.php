@@ -10,7 +10,7 @@ class GoogleScriptEmailSender
     public function send(string $to, string $subject, string $html): void
     {
         $url = trim((string) config('services.gmail_webhook.url'));
-        $secret = (string) config('services.gmail_webhook.secret');
+        $secret = trim((string) config('services.gmail_webhook.secret'));
 
         if (! self::isValidWebhookUrl($url) || $secret === '') {
             throw new RuntimeException('Google Apps Script email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS web app URL ending in /exec and set GMAIL_WEBHOOK_SECRET.');
