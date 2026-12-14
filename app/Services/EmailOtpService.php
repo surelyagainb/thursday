@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\EmailOtp;
+use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +20,112 @@ class EmailOtpService
 
     /** Generate and email a new six-digit code. */
     public function send(string $email, string $purpose): void
+    {
+        [$otp, $code] = $this->createCode($email, $purpose);
+
+        try {
+            $subject = $purpose === 'password_reset'
+                ? 'Your Victoria password reset code'
+                : 'Your Victoria account verification code';
+
+            $this->emailSender->send($email, $subject, view('emails.otp', [
+                'code' => $code,
+                'email' => $email,
+                'minutes' => self::CODE_MINUTES,
+                'purpose' => $purpose,
+            ])->render());
+        } catch (Throwable $exception) {
+            $this->deliveryFailed($otp, $exception, 'otp');
+        }
+
+        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
+    }
+
+    /** Send provisioning credentials, retaining OTP verification only for citizens. */
+    public function sendProvisioningCredentials(
+        User $user,
+        string $temporaryPassword,
+    ): void {
+        if ($user->role === 'citizen') {
+            $this->send($user->email, 'masterlist_activation');
+        }
+
+        $this->sendTemporaryPassword($user, $temporaryPassword);
+    }
+
+    /** Reuse a recently sent code during sign-in instead of tripping the resend throttle. */
+    public function sendIfNotRecentlySent(string $email, string $purpose): bool
+    {
+        $otp = EmailOtp::query()
+            ->where('email', $email)
+            ->where('purpose', $purpose)
+            ->first();
+
+        if ($otp?->last_sent_at?->gt(now()->subSeconds(self::RESEND_SECONDS))) {
+            return false;
+        }
+
+        try {
+            $this->send($email, $purpose);
+        } catch (ValidationException $exception) {
+            $recentOtp = EmailOtp::query()
+                ->where('email', $email)
+                ->where('purpose', $purpose)
+                ->first();
+
+            if ($recentOtp?->last_sent_at?->gt(now()->subSeconds(self::RESEND_SECONDS))) {
+                return false;
+            }
+
+            throw $exception;
+        }
+
+        return true;
+    }
+
+    /** Send a newly provisioned account's temporary password by email. */
+    public function sendTemporaryPassword(User $user, string $temporaryPassword): void
+    {
+        try {
+            $this->assertWebhookIsSetUp();
+        } catch (ValidationException $exception) {
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+            throw $exception;
+        }
+
+        try {
+            $this->emailSender->send(
+                $user->email,
+                'Your Victoria account temporary password',
+                view('emails.temporary-password', [
+                    'user' => $user,
+                    'email' => $user->email,
+                    'temporaryPassword' => $temporaryPassword,
+                    'loginUrl' => route('login'),
+                ])->render()
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
+
+            throw ValidationException::withMessages(['email' => self::explain($exception)]);
+        }
+
+        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
+    }
+
+    private function assertWebhookIsSetUp(): void
+    {
+        $url = trim((string) config('services.gmail_webhook.url'));
+        $secret = trim((string) config('services.gmail_webhook.secret'));
+
+        if (! GoogleScriptEmailSender::isValidWebhookUrl($url) || $secret === '') {
+            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS Apps Script URL ending in /exec and set GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
+        }
+    }
+
+    /** @return array{EmailOtp, string} */
+    private function createCode(string $email, string $purpose): array
     {
         if (! in_array($purpose, [
             'citizen_registration',
@@ -53,7 +160,6 @@ class EmailOtpService
         }
 
         $code = (string) random_int(100000, 999999);
-
         $otp->fill([
             'code_hash' => Hash::make($code),
             'expires_at' => now()->addMinutes(self::CODE_MINUTES),
@@ -61,65 +167,16 @@ class EmailOtpService
             'last_sent_at' => now(),
         ])->save();
 
-        try {
-            $subject = $purpose === 'password_reset'
-                ? 'Your Victoria password reset code'
-                : 'Your Victoria account verification code';
-
-            $this->emailSender->send($email, $subject, view('emails.otp', [
-                'code' => $code,
-                'minutes' => self::CODE_MINUTES,
-                'purpose' => $purpose,
-            ])->render());
-        } catch (Throwable $exception) {
-            $otp->delete();
-            report($exception);
-            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
-
-            throw ValidationException::withMessages(['otp' => self::explain($exception)]);
-        }
-
-        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
+        return [$otp, $code];
     }
 
-    /** Send a newly provisioned account's temporary password by email. */
-    public function sendTemporaryPassword(string $email, string $name, string $temporaryPassword): void
+    private function deliveryFailed(EmailOtp $otp, Throwable $exception, string $field): never
     {
-        try {
-            $this->assertWebhookIsSetUp();
-        } catch (ValidationException $exception) {
-            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
-            throw $exception;
-        }
+        $otp->delete();
+        report($exception);
+        app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
 
-        try {
-            $this->emailSender->send(
-                $email,
-                'Your Victoria Citizen Account Temporary Sign-In Code',
-                view('emails.temporary-password', [
-                    'name' => $name,
-                    'email' => $email,
-                    'temporaryPassword' => $temporaryPassword,
-                ])->render()
-            );
-        } catch (Throwable $exception) {
-            report($exception);
-            app(AdminActionableNotifications::class)->recordEmailDeliveryFailure();
-
-            throw ValidationException::withMessages(['email' => self::explain($exception)]);
-        }
-
-        app(AdminActionableNotifications::class)->clearEmailDeliveryFailure();
-    }
-
-    private function assertWebhookIsSetUp(): void
-    {
-        $url = trim((string) config('services.gmail_webhook.url'));
-        $secret = trim((string) config('services.gmail_webhook.secret'));
-
-        if (! GoogleScriptEmailSender::isValidWebhookUrl($url) || $secret === '') {
-            $this->fail('The email webhook is not configured. Set GMAIL_WEBHOOK_URL to a valid HTTPS Apps Script URL ending in /exec and set GMAIL_WEBHOOK_SECRET in Railway or .env, then reload the application configuration.');
-        }
+        throw ValidationException::withMessages([$field => self::explain($exception)]);
     }
 
     private function fail(string $debugMessage): never

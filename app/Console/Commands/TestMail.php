@@ -10,7 +10,7 @@ use Throwable;
 /** Command that checks the webhook settings and sends a test email, showing the exact error if it fails. */
 class TestMail extends Command
 {
-    protected $signature = 'mail:test {email? : Where to send the test email (default: configured sender address)}';
+    protected $signature = 'mail:test {email? : Where to send the test email (default: the Gmail account itself)}';
 
     protected $description = 'Check the email settings and send a test email';
 
@@ -40,7 +40,7 @@ class TestMail extends Command
         }
 
         if (! $to) {
-            $this->error('No test recipient is configured. Run: php artisan mail:test someone@example.com');
+            $this->error('No address to send to. Run: php artisan mail:test someone@example.com');
 
             return self::FAILURE;
         }
@@ -55,11 +55,10 @@ class TestMail extends Command
                 '<p>This is a test email from the Victoria system. If you can read this, webhook email delivery works.</p>'
             );
         } catch (Throwable $e) {
-            report($e);
             $this->error('FAILED: '.$e->getMessage());
             $this->line('');
             $this->warn('What it probably means:');
-            $this->line(preg_replace('/^We could not send the verification email\. | \[Technical detail:.*$/s', '', EmailOtpService::explain($e)));
+            $this->line(preg_replace('/^We could not send the verification email\. | \[Technical detail:.*$/s', '', $this->hintFor($e)));
 
             return self::FAILURE;
         }
@@ -67,5 +66,16 @@ class TestMail extends Command
         $this->info('The webhook confirmed the email was sent. Check the inbox (and Spam folder) of '.$to.'.');
 
         return self::SUCCESS;
+    }
+
+    /** The same plain-language hint used on the login page (always in debug wording here). */
+    private function hintFor(Throwable $e): string
+    {
+        $previous = config('app.debug');
+        config(['app.debug' => true]);
+        $hint = EmailOtpService::explain($e);
+        config(['app.debug' => $previous]);
+
+        return $hint;
     }
 }

@@ -5,21 +5,24 @@ namespace App\Providers;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use App\Models\ConcernCategory;
 use App\Models\Barangay;
 
-/** Place for app-wide setup. Nothing is needed here yet. */
+/** Registers shared application configuration and rate limits. */
 class AppServiceProvider extends ServiceProvider
 {
     /** Runs first: register services (none yet). */
     public function register(): void {}
 
-    /** Runs after everything is registered: app-wide setup (none yet). */
+    /** Configure pagination, rate limits, and environment-specific defaults. */
     public function boot(): void
     {
+        Paginator::useBootstrapFive();
+
         RateLimiter::for('login', function (Request $request) {
             $identifier = mb_strtolower(trim((string) $request->input('identifier', '')));
             if ($identifier === '') {

@@ -1,14 +1,10 @@
 @php
     $currentStrikes = (int) $concern->current_strikes_count;
-    $officeOptions = collect($concern->primaryReviewers())
-        ->merge([
-            'Municipal Engineering Office',
-            'Municipal Health Office',
-            'Municipal Disaster Risk Reduction and Management Office',
-            'Barangay Captain of '.$concern->barangay,
-        ])
-        ->unique()
-        ->values();
+    $officeOptions = [
+        'MENRO',
+        'SB Committee on Environment',
+        'Barangay Captain of '.$concern->barangay,
+    ];
     $matches = $concern->matches
         ->sortByDesc('score')
         ->filter(fn ($match) => $match->ordinance?->isMatchingEligible())
@@ -59,12 +55,12 @@
           @if($topMatch)
             <div class="triage-top-match">
               <span>Top WSM Ordinance Match</span>
-              <strong>{{ $topMatch->ordinance->displayLabel() }} · {{ $topMatch->percent }}%</strong>
+              <strong>{{ $topMatch->ordinance->displayLabel() }} · {{ $topMatch->percent }}% · {{ ucfirst($topMatch->confidence) }} confidence</strong>
             </div>
           @else
             <div class="triage-top-match triage-top-match--pending">
               <span>Top WSM Ordinance Match</span>
-              <strong>Pending WSM match</strong>
+              <strong>{{ $concern->analyzed_at ? 'No qualifying WSM match' : 'Pending WSM match' }}</strong>
             </div>
           @endif
 
@@ -149,6 +145,12 @@
               <form method="POST" action="{{ route('admin.concerns.reject', $concern) }}" class="triage-action-form triage-action-form--reject">
                 @csrf
                 <label class="form-label" for="reject-{{ $concern->id }}">Nuisance / spam reason *</label>
+                <div class="d-flex flex-wrap gap-2 mb-2" role="group" aria-label="Quick-fill presets">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-triage-reject-preset="Duplicate submission of an already active report for the same location and incident.">Duplicate Report</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-triage-reject-preset="Submitted photo or location details are too blurry or incomplete to verify the concern.">Incomplete / Blurry Evidence</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-triage-reject-preset="Reported concern falls outside the jurisdiction and environmental mandate of MENRO Victoria.">Outside Jurisdiction</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-triage-reject-preset="Verified false, nuisance, or spam submission violating community reporting guidelines.">Nuisance / Spam Report</button>
+                </div>
                 <textarea class="form-control" id="reject-{{ $concern->id }}" name="remarks" minlength="20" maxlength="2000" required placeholder="Explain why this report is nuisance or spam."></textarea>
                 <button type="submit" class="btn triage-danger-button w-100">Reject as Nuisance / Spam</button>
                 <small class="form-text">Records 1 active strike; 3 strikes suspend the account.</small>

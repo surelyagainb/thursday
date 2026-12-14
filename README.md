@@ -13,7 +13,7 @@ Built with Laravel 13 and MySQL. The pages are plain server-made pages, so there
 
 ## 1. How to run it
 
-You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
+You need PHP 8.3+, Composer, and MySQL (Laragon has all three). Composer resolves dependencies against PHP 8.3 so a newer local PHP version does not lock packages that Railway's PHP runtime cannot install.
 
 1. Open a terminal inside this folder and install the packages:
    ```

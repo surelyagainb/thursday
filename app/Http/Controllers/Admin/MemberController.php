@@ -31,6 +31,10 @@ use Throwable;
 /** Admin account management and master list provisioning. */
 class MemberController extends Controller
 {
+    private const STAFF_OFFICE = 'MENRO (Environment & Sanitation)';
+
+    private const SB_COMMITTEE = 'SB Committee on Environment';
+
     public function residentRegistryTemplate()
     {
         return response()->streamDownload(function () {
@@ -205,15 +209,15 @@ class MemberController extends Controller
         return back();
     }
 
-    public function citizenCsvTemplate()
+    public function sbMemberCsvTemplate()
     {
         return response()->streamDownload(function () {
             $output = fopen('php://output', 'w');
             fputcsv($output, ['employee_id', 'first_name', 'middle_name', 'last_name', 'email', 'office_or_committee'], ',', '"', '');
-            fputcsv($output, ['VIC-2026-0014', 'Juan', 'Santos', 'Dela Cruz', 'j.delacruz@victoria-ormindoro.gov.ph', 'MENRO'], ',', '"', '');
-            fputcsv($output, ['VIC-2026-0015', 'Ana', '', 'Reyes', 'a.reyes@victoria-ormindoro.gov.ph', 'Committee on Environmental Protection'], ',', '"', '');
+            fputcsv($output, ['EMP-2026-001', 'Juan', 'Santos', 'Dela Cruz', 'j.delacruz@victoria-ormindoro.gov.ph', 'MENRO'], ',', '"', '');
+            fputcsv($output, ['EMP-2026-002', 'Ana', '', 'Reyes', 'a.reyes@victoria-ormindoro.gov.ph', 'Committee on Environmental Protection'], ',', '"', '');
             fclose($output);
-        }, 'staff-sb-member-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'sb-member-template.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function importPersonnel(Request $request, EmailOtpService $otpService)
@@ -221,6 +225,7 @@ class MemberController extends Controller
         $request->validate([
             'personnel_import_file' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:5120'],
         ]);
+        $role = 'sb_member';
         $file = $request->file('personnel_import_file');
         $isExcel = strtolower($file->getClientOriginalExtension()) === 'xlsx';
 
@@ -258,7 +263,7 @@ class MemberController extends Controller
         $expected = ['employee_id', 'first_name', 'middle_name', 'last_name', 'email', 'office_or_committee'];
         if ($headers !== $expected) {
             AuditLogger::security(
-                'Staff/SB personnel bulk import rejected',
+                'SB Member bulk import rejected',
                 'Invalid headers; import_type=personnel'
             );
             return back()->withErrors([
@@ -270,7 +275,7 @@ class MemberController extends Controller
         }
 
         $validOffices = collect(config('admin.personnel_offices', []))
-            ->map(fn (string $office) => mb_strtolower(trim($office)))
+            ->mapWithKeys(fn (string $office) => [mb_strtolower(Str::squish($office)) => Str::squish($office)])
             ->all();
         $seenIds = [];
         $seenEmails = [];
@@ -299,12 +304,14 @@ class MemberController extends Controller
             $middleName = filled($row['middle_name']) ? $this->normalizePhilippineName((string) $row['middle_name']) : null;
             $lastName = $this->normalizePhilippineName((string) $row['last_name']);
             $email = strtolower(trim((string) $row['email']));
-            $office = Str::squish((string) $row['office_or_committee']);
-            $officeKey = mb_strtolower($office);
+            $officeInput = Str::squish((string) $row['office_or_committee']);
+            $officeKey = mb_strtolower($officeInput);
+            $office = $officeKey === '' ? null : ($validOffices[$officeKey] ?? null);
             $rowErrors = [];
 
-            if (! preg_match('/^(?:VIC-\d{4}-\d{4}|[A-Z0-9][A-Z0-9._-]{2,59})$/i', $employeeId)) {
-                $rowErrors[] = "Invalid employee_id '{$row['employee_id']}': use VIC-YYYY-NNNN or an alphanumeric LGU ID.";
+            if (! preg_match('/^(?:EMP-\d{4}-\d{3}|[A-Z0-9][A-Z0-9._-]{2,59})$/i', $employeeId)
+                || preg_match('/^VIC-\d{4}-\d{6}$/i', $employeeId)) {
+                $rowErrors[] = "Invalid employee_id '{$row['employee_id']}': use EMP-YYYY-NNN or another alphanumeric LGU ID, not a concern ticket reference.";
             }
             if (! $this->isValidPhilippineName($firstName, 2, 60)) {
                 $rowErrors[] = "Invalid first_name '{$row['first_name']}': use 2–60 alphabetic characters, spaces, hyphens, or Ñ/ñ.";
@@ -318,13 +325,16 @@ class MemberController extends Controller
             if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
                 $rowErrors[] = "Invalid email '{$row['email']}': use a valid RFC-style email address.";
             }
-            if (! in_array($officeKey, $validOffices, true)) {
+            if ($officeKey !== '' && ! array_key_exists($officeKey, $validOffices)) {
                 $rowErrors[] = "Invalid office_or_committee '{$row['office_or_committee']}': use one of the listed Municipal Offices or Sangguniang Bayan Standing Committees.";
             }
 
             $idKey = mb_strtolower($employeeId);
             $emailKey = mb_strtolower($email);
-            if (! $rowErrors && (isset($seenIds[$idKey]) || User::withTrashed()->whereRaw('LOWER(TRIM(employee_id)) = ?', [$idKey])->exists())) {
+            if (! $rowErrors && (isset($seenIds[$idKey]) || User::withTrashed()->where(function ($query) use ($idKey) {
+                $query->whereRaw('LOWER(TRIM(id_number)) = ?', [$idKey])
+                    ->orWhereRaw('LOWER(TRIM(employee_id)) = ?', [$idKey]);
+            })->exists())) {
                 $skipped++;
                 continue;
             }
@@ -340,13 +350,16 @@ class MemberController extends Controller
             $seenIds[$idKey] = true;
             $seenEmails[$emailKey] = true;
             $temporaryPassword = TemporaryPasswordGenerator::generate();
-            $role = str_contains($officeKey, 'committee') ? 'sb_member' : 'staff';
             $name = trim($firstName.' '.($middleName ? $middleName.' ' : '').$lastName);
             $username = $this->usernameFor($email);
 
             try {
                 DB::transaction(function () use ($employeeId, $name, $firstName, $middleName, $lastName, $email, $office, $role, $temporaryPassword, $username, &$inserted, &$skipped, &$credentials) {
-                    $employeeExists = User::withTrashed()->whereRaw('LOWER(TRIM(employee_id)) = ?', [mb_strtolower($employeeId)])->lockForUpdate()->exists();
+                    $employeeExists = User::withTrashed()->where(function ($query) use ($employeeId) {
+                        $employeeIdKey = mb_strtolower($employeeId);
+                        $query->whereRaw('LOWER(TRIM(id_number)) = ?', [$employeeIdKey])
+                            ->orWhereRaw('LOWER(TRIM(employee_id)) = ?', [$employeeIdKey]);
+                    })->lockForUpdate()->exists();
                     $emailExists = User::withTrashed()->whereRaw('LOWER(TRIM(email)) = ?', [mb_strtolower($email)])->lockForUpdate()->exists();
                     if ($employeeExists || $emailExists) {
                         $skipped++;
@@ -359,11 +372,12 @@ class MemberController extends Controller
                         'last_name' => $lastName,
                         'username' => $username,
                         'employee_id' => $employeeId,
+                        'id_number' => $employeeId,
                         'office_or_committee' => $office,
                         'email' => $email,
                         'password' => Hash::make($temporaryPassword),
                         'must_change_password' => true,
-                        'committees' => str_contains(mb_strtolower($office), 'committee') ? [$office] : [],
+                        'committees' => $role === 'sb_member' && $office && str_contains(mb_strtolower($office), 'committee') ? [$office] : [],
                         'is_active' => false,
                         'is_activated' => false,
                         'email_verified_at' => null,
@@ -375,10 +389,7 @@ class MemberController extends Controller
                     $user->save();
                     $inserted++;
                     $credentials[] = [
-                        'name' => $name,
-                        'username' => $username,
-                        'email' => $email,
-                        'role' => $role,
+                        'user' => $user,
                         'temporary_password' => $temporaryPassword,
                     ];
                 });
@@ -391,10 +402,8 @@ class MemberController extends Controller
         $emailFailures = 0;
         foreach ($credentials as $credential) {
             try {
-                $otpService->send($credential['email'], 'masterlist_activation');
                 $otpService->sendTemporaryPassword(
-                    $credential['email'],
-                    $credential['name'],
+                    $credential['user'],
                     $credential['temporary_password'],
                 );
             } catch (Throwable $exception) {
@@ -403,14 +412,15 @@ class MemberController extends Controller
             }
         }
         AuditLogger::security(
-            'Staff/SB personnel bulk import',
+            'SB Member bulk import',
             "Inserted: {$inserted}; Skipped duplicates: {$skipped}; Failed rows: ".count($failed).'; import_type=personnel'
         );
         session()->flash('import_summary', [
-            'type' => 'Staff / SB Personnel',
+            'type' => 'SB Member Accounts',
             'inserted' => $inserted,
             'skipped' => $skipped,
             'failed' => $failed,
+            'email_failures' => $emailFailures,
         ]);
 
         return back();
@@ -536,7 +546,7 @@ class MemberController extends Controller
                 return back()->withErrors(['account_import' => "CSV row {$line}: barangay is required for citizen accounts."]);
             }
             if ($importRole !== 'citizen' && $email === null) {
-                return back()->withErrors(['account_import' => "CSV row {$line}: an email address is required for {$importRole} accounts so activation codes and credentials can be delivered."]);
+                return back()->withErrors(['account_import' => "CSV row {$line}: an email address is required for {$importRole} accounts so temporary credentials can be delivered."]);
             }
 
             $idKey = strtolower($idNumber);
@@ -667,11 +677,12 @@ class MemberController extends Controller
                         'last_name' => $account['last_name'],
                         'barangay_id' => $account['barangay_id'],
                     ];
+                    $isOfficialRole = in_array($account['role'], ['staff', 'sb_member', 'admin'], true);
                     $alreadyActivated = $user->status === User::STATUS_ACTIVE
                         || $user->is_activated
                         || $user->email_verified_at !== null;
                     if (! in_array($user->status, [User::STATUS_INACTIVE, User::STATUS_SUSPENDED], true)) {
-                        if ($alreadyActivated) {
+                        if ($alreadyActivated && ! $isOfficialRole) {
                             $profile += [
                                 'is_active' => true,
                                 'is_activated' => true,
@@ -693,10 +704,7 @@ class MemberController extends Controller
                                 'password_changed_at' => null,
                             ];
                             $credentials[] = [
-                                'name' => $account['name'],
-                                'username' => $user->username,
-                                'email' => $account['email'],
-                                'role' => $account['role'],
+                                'user' => $user,
                                 'temporary_password' => $account['initial_password'],
                             ];
                         }
@@ -765,10 +773,7 @@ class MemberController extends Controller
                 $user->save();
                 AuditLogger::security('System account imported', $username.' · '.$account['role']);
                 $credentials[] = [
-                    'name' => $account['name'],
-                    'username' => $username,
-                    'email' => $account['email'],
-                    'role' => $account['role'],
+                    'user' => $user,
                     'temporary_password' => $account['initial_password'],
                 ];
                 $added++;
@@ -779,14 +784,15 @@ class MemberController extends Controller
 
         $emailFailures = 0;
         foreach ($result['credentials'] as $credential) {
-            if (! filled($credential['email'])) {
+            if (! filled($credential['user']->email)) {
                 continue;
             }
             try {
-                $otpService->send($credential['email'], 'masterlist_activation');
+                if ($credential['user']->role === 'citizen') {
+                    $otpService->send($credential['user']->email, 'masterlist_activation');
+                }
                 $otpService->sendTemporaryPassword(
-                    $credential['email'],
-                    $credential['name'],
+                    $credential['user'],
                     $credential['temporary_password'],
                 );
             } catch (Throwable $exception) {
@@ -794,7 +800,10 @@ class MemberController extends Controller
                 $emailFailures++;
             }
         }
-        $status = $result['added'].' account(s) added and '.$result['updated'].' matching account(s) updated. Sign in with the temporary password, verify the email code, then set a new password.';
+        $activationInstructions = $importRole === 'citizen'
+            ? ' Sign in with the temporary password, verify the email code, then set a new password.'
+            : ' Sign in with the temporary password, then set a new password.';
+        $status = $result['added'].' account(s) added and '.$result['updated'].' matching account(s) updated.'.$activationInstructions;
         if ($emailFailures > 0) {
             $status .= " Welcome email failed for {$emailFailures} account(s); download and distribute those credentials manually.";
         }
@@ -806,21 +815,31 @@ class MemberController extends Controller
     {
         $request->merge(['email' => strtolower(trim((string) $request->input('email', '')))]);
         $data = $request->validate([
+            'role' => ['required', 'in:citizen,staff,sb_member'],
             'id_number' => ['required', 'string', 'max:60'],
             'full_name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:190'],
             'birthdate' => ['required', 'date', 'before:today'],
+            'office_or_committee' => ['nullable', 'string', 'max:100'],
             'barangay' => [
-                'required',
+                Rule::requiredIf($request->input('role', 'citizen') === 'citizen'),
+                'nullable',
                 'string',
                 'max:60',
                 Rule::exists('barangays', 'name'),
             ],
         ]);
 
+        $officeError = $this->officeRoleValidationError($data['role'], $data['office_or_committee'] ?? null);
+        if ($officeError !== null) {
+            throw ValidationException::withMessages(['office_or_committee' => $officeError]);
+        }
+
         $emailMatch = User::withTrashed()->whereRaw('LOWER(TRIM(email)) = ?', [$data['email']])->first();
         $idMatch = User::withTrashed()->whereRaw('LOWER(TRIM(id_number)) = ?', [mb_strtolower(trim($data['id_number']))])->first();
-        $identityMatch = $this->findCitizenIdentity($data['full_name'], $data['birthdate']);
+        $identityMatch = $data['role'] === 'citizen'
+            ? $this->findCitizenIdentity($data['full_name'], $data['birthdate'])
+            : null;
 
         foreach ([$emailMatch, $idMatch, $identityMatch] as $matchedUser) {
             if ($matchedUser?->status === User::STATUS_SUSPENDED) {
@@ -852,11 +871,12 @@ class MemberController extends Controller
 
         $name = trim($data['full_name']);
         [$firstName, $lastName] = $this->nameParts($name);
-        $role = 'citizen';
+        $role = $data['role'];
+        $officeOrCommittee = $this->normalizeOfficeForRole($role, $data['office_or_committee'] ?? null);
         $email = mb_strtolower(trim($data['email']));
         $idNumber = trim($data['id_number']);
         $temporaryPassword = TemporaryPasswordGenerator::generate();
-        $user = DB::transaction(function () use ($data, $name, $firstName, $lastName, $role, $barangayId, $email, $idNumber, $temporaryPassword) {
+        $user = DB::transaction(function () use ($data, $name, $firstName, $lastName, $role, $officeOrCommittee, $barangayId, $email, $idNumber, $temporaryPassword) {
             $emailMatch = User::withTrashed()
                 ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
                 ->lockForUpdate()
@@ -865,7 +885,9 @@ class MemberController extends Controller
                 ->whereRaw('LOWER(TRIM(id_number)) = ?', [mb_strtolower($idNumber)])
                 ->lockForUpdate()
                 ->first();
-            $identityMatch = $this->findCitizenIdentity($data['full_name'], $data['birthdate']);
+            $identityMatch = $role === 'citizen'
+                ? $this->findCitizenIdentity($data['full_name'], $data['birthdate'])
+                : null;
 
             foreach ([$emailMatch, $idMatch, $identityMatch] as $matchedUser) {
                 if ($matchedUser?->status === User::STATUS_SUSPENDED) {
@@ -900,6 +922,7 @@ class MemberController extends Controller
                 'id_number' => $idNumber,
                 'birthdate' => $data['birthdate'],
                 'barangay_id' => $barangayId,
+                'office_or_committee' => $officeOrCommittee,
                 'password' => Hash::make($temporaryPassword),
                 'must_change_password' => true,
                 'is_victoria_masterlist' => $role === 'citizen',
@@ -916,18 +939,24 @@ class MemberController extends Controller
         });
         $username = $user->username;
 
-        AuditLogger::security('Master list account created', $username.' · '.$role);
+        AuditLogger::security(
+            'Master list account created',
+            $username.' · Role: '.$role.' · Office/Committee: '.($officeOrCommittee ?? 'None'),
+        );
 
         try {
-            $otpService->send($user->email, 'masterlist_activation');
-            $otpService->sendTemporaryPassword($user->email, $user->name, $temporaryPassword);
+            $otpService->sendProvisioningCredentials($user, $temporaryPassword);
         } catch (ValidationException $exception) {
             report($exception);
 
-            return back()->with('status', 'Account created, but its activation email could not be delivered. Verify mail settings and use Change password to issue a new credential.');
+            return back()->with('status', $role === 'citizen'
+                ? 'Account created, but the verification or temporary password email could not be delivered. The account is saved; check mail settings, then issue new credentials.'
+                : 'Account created, but the temporary password email could not be delivered. The account is saved; check mail settings, then issue new credentials.');
         }
 
-        return back()->with('status', 'Account created. A random temporary password and email activation code were sent; the user must verify the code and change the password.');
+        return back()->with('status', $role === 'citizen'
+            ? 'Account created. The temporary password and email verification code were sent; the user must verify the code and set a new password.'
+            : 'Account created. The temporary password was emailed; the user must sign in and set a new password.');
     }
 
     private function normalizePhilippineName(string $value): string
@@ -1059,6 +1088,7 @@ class MemberController extends Controller
             'mobile' => ['nullable','string','max:32','unique:users,mobile,'.$member->id],
             'id_number' => ['nullable', 'string', 'max:60', Rule::unique('users', 'id_number')->ignore($member->id)],
             'birthdate' => ['nullable', 'date', 'before:today'],
+            'office_or_committee' => ['nullable', 'string', 'max:100'],
         ];
         if (! ($member->isAdmin() && $member->id === auth()->id())) {
             $rules['role'] = ['required', Rule::in(['citizen', 'staff', 'sb_member', 'admin'])];
@@ -1078,6 +1108,16 @@ class MemberController extends Controller
         }
 
         $validator = Validator::make($request->all(), $rules);
+        $validator->after(function ($validator) use ($request, $member) {
+            $role = $request->input('role', $member->role);
+            $office = $request->input('office_or_committee');
+            if (is_string($role) && ($office === null || is_string($office))) {
+                $officeError = $this->officeRoleValidationError($role, $office);
+                if ($officeError !== null) {
+                    $validator->errors()->add('office_or_committee', $officeError);
+                }
+            }
+        });
         if ($validator->fails()) {
             return redirect()
                 ->route('admin.members.index', ['edit_member' => $member->id])
@@ -1086,8 +1126,14 @@ class MemberController extends Controller
         }
         $data = $validator->validated();
         $emailChanged = strtolower((string) $member->email) !== strtolower($data['email']);
+        $previousRole = $member->role;
+        $previousOffice = $member->office_or_committee;
         $targetRole = $data['role'] ?? $member->role;
         $roleChanged = $targetRole !== $member->role;
+        $officeInput = $data['office_or_committee']
+            ?? ($targetRole === $member->role ? $member->office_or_committee : null);
+        $targetOffice = $this->normalizeOfficeForRole($targetRole, $officeInput);
+        $officeChanged = $targetOffice !== $previousOffice;
         $credentialsReset = $emailChanged || $roleChanged;
         if ($credentialsReset && $member->status === User::STATUS_SUSPENDED) {
             return redirect()
@@ -1101,6 +1147,7 @@ class MemberController extends Controller
 
         $changes = [
             'role' => $data['role'] ?? $member->role,
+            'office_or_committee' => $targetOffice,
             'name' => $data['name'],
             'username' => $data['username'],
             'email' => $data['email'],
@@ -1145,21 +1192,69 @@ class MemberController extends Controller
                 ->withErrors(['committees' => $committeeConflict], 'editMember')
                 ->withInput();
         }
+        $assignmentChanged = $roleChanged || $officeChanged;
+        AuditLogger::security(
+            $assignmentChanged ? 'Account role/office assignment updated' : 'Account edited',
+            $assignmentChanged
+                ? $member->username.' · role '.$previousRole.' → '.$targetRole.'; office '.($previousOffice ?: 'Unassigned').' → '.($targetOffice ?: 'Unassigned')
+                : $member->username.' · '.$member->roleLabel(),
+            $request->user(),
+        );
         if ($credentialsReset && $temporaryPassword !== null) {
             try {
-                $otpService->send($member->email, 'masterlist_activation');
-                $otpService->sendTemporaryPassword($member->email, $member->name, $temporaryPassword);
+                if ($targetRole === 'citizen') {
+                    $otpService->send($member->email, 'masterlist_activation');
+                }
+                $otpService->sendTemporaryPassword($member, $temporaryPassword);
             } catch (ValidationException $exception) {
                 report($exception);
 
-                return back()->with('status', 'Account updated, but its activation email could not be delivered. Verify mail settings and issue new credentials before the user signs in.');
+                return back()->with('status', 'Account updated, but its temporary password email could not be delivered. Verify mail settings and issue new credentials before the user signs in.');
             }
         }
-        AuditLogger::security('Account edited',$member->username.' · '.$member->roleLabel());
 
         return back()->with('status', $credentialsReset
-            ? 'Account updated and placed into email activation with a random temporary password.'
+            ? ($targetRole === 'citizen'
+                ? 'Account updated and placed into email activation with a random temporary password.'
+                : 'Account updated with a random temporary password. The user must sign in and set a new password.')
             : 'Account updated.');
+    }
+
+    private function officeRoleValidationError(string $role, ?string $office): ?string
+    {
+        $office = mb_strtolower(Str::squish((string) $office));
+
+        if ($role === 'staff' && $office === mb_strtolower(self::SB_COMMITTEE)) {
+            return 'Municipal Staff must be assigned to an office, not an SB committee.';
+        }
+
+        if ($role === 'sb_member' && in_array($office, ['menro', mb_strtolower(self::STAFF_OFFICE)], true)) {
+            return 'SB Members must be assigned to an SB committee, not MENRO.';
+        }
+
+        return null;
+    }
+
+    private function normalizeOfficeForRole(string $role, ?string $office): ?string
+    {
+        if (! in_array($role, ['staff', 'sb_member'], true)) {
+            return null;
+        }
+
+        $office = Str::squish((string) $office);
+        if ($office === '') {
+            return $role === 'staff' ? self::STAFF_OFFICE : self::SB_COMMITTEE;
+        }
+
+        $officeKey = mb_strtolower($office);
+        if ($role === 'staff' && in_array($officeKey, ['menro', mb_strtolower(self::STAFF_OFFICE)], true)) {
+            return self::STAFF_OFFICE;
+        }
+        if ($role === 'sb_member' && $officeKey === mb_strtolower(self::SB_COMMITTEE)) {
+            return self::SB_COMMITTEE;
+        }
+
+        return $office;
     }
 
     private function syncCommittees(User $member, array $keys): ?string
@@ -1222,7 +1317,9 @@ class MemberController extends Controller
             return back()->withErrors(['members'=>'You cannot deactivate or reactivate your own administrator account.']);
         }
         if ($member->status === User::STATUS_PENDING && $member->must_change_password && $member->email_verified_at === null) {
-            return back()->withErrors(['members' => 'This provisioned account must verify its emailed activation code. Ask the account holder to sign in with the temporary password.']);
+            return back()->withErrors(['members' => $member->role === 'citizen'
+                ? 'This provisioned account must verify its emailed activation code first.'
+                : 'This provisioned account must sign in with its temporary password and set a permanent password first.']);
         }
         if ($member->role === 'citizen' && $strikeManager->activeCount($member) >= 3) {
             $strikeManager->reconcile($member);

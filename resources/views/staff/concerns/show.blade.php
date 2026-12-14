@@ -15,8 +15,12 @@
     $hits = $selected['hits'];
     $decided = in_array($concern->decision, ['confirmed', 'rejected'], true);
     $isEnvironmentConcern = $concern->isEnvironmentRelated();
-    $isEnvironmentCommitteeMember = auth()->user()->isEnvironmentCommitteeMember();
-    $canDecide = ! $isEnvironmentConcern || $isEnvironmentCommitteeMember;
+    $defaultAssignedOffice = in_array($concern->assigned_to, $endorsementOffices, true)
+        ? $concern->assigned_to
+        : ($endorsementOffices[0] ?? '');
+    $defaultSlaTier = in_array((int) $concern->sla_tier_days, [3, 7, 20], true)
+        ? (int) $concern->sla_tier_days
+        : 7;
 @endphp
 <div class="staff-concern-detail-layout">
   <div class="staff-concern-main-column">
@@ -74,16 +78,37 @@
           <h2>{{ $isEnvironmentConcern ? 'Concern decision' : 'Staff decision' }}</h2>
           @if($decided)
             <div class="callout {{ $concern->decision === 'confirmed' ? 'green' : 'red' }} mt"><b>{{ $concern->decision === 'confirmed' ? ($isEnvironmentConcern ? 'Concern approved' : 'Match confirmed') : 'Concern disapproved' }}</b>
-              {{ $concern->matchedOrdinance ? $concern->matchedOrdinance->title.' • ' : '' }}{{ $concern->reviewed_at->format('j M Y, h:i A') }}{{ $canDecide && $concern->decision !== 'confirmed' ? '. You can still change the decision below.' : '.' }}</div>
+              {{ $concern->matchedOrdinance ? $concern->matchedOrdinance->title.' • ' : '' }}{{ $concern->reviewed_at->format('d M Y, h:i A') }}{{ $canDecide && $concern->decision !== 'confirmed' ? '. You can still change the decision below.' : '.' }}</div>
           @endif
           @if($canDecide)
             <form method="POST" action="{{ route('staff.concerns.decide', $concern) }}">
               @csrf
               <input type="hidden" name="ordinance_id" value="{{ $sel->ordinance_id }}">
+              <div class="decision-routing-grid">
+                <div>
+                  <label for="decision-assigned-to">Target office *</label>
+                  <select class="form-select" id="decision-assigned-to" name="assigned_to" required>
+                    @foreach($endorsementOffices as $office)
+                      <option value="{{ $office }}" @selected(old('assigned_to', $defaultAssignedOffice) === $office)>{{ $office }}</option>
+                    @endforeach
+                  </select>
+                  @error('assigned_to')<div class="error" role="alert">{{ $message }}</div>@enderror
+                </div>
+                <div>
+                  <label for="decision-sla-tier">Resolution target *</label>
+                  <select class="form-select" id="decision-sla-tier" name="sla_tier_days" required>
+                    @foreach([3, 7, 20] as $days)
+                      <option value="{{ $days }}" @selected((int) old('sla_tier_days', $defaultSlaTier) === $days)>{{ $days }} working days</option>
+                    @endforeach
+                  </select>
+                  @error('sla_tier_days')<div class="error" role="alert">{{ $message }}</div>@enderror
+                </div>
+              </div>
               <label for="note">Message *</label>
               <textarea id="note" name="note" maxlength="500" required placeholder="Add a message for the activity log">{{ old('note') }}</textarea>
+              @error('decision')<div class="error" role="alert">{{ $message }}</div>@enderror
               <div class="staff-detail-actions">
-                <button class="btn primary" type="submit" name="action" value="confirm" {{ $concern->decision==='confirmed'?'disabled':'' }}>{{ $concern->decision==='confirmed' ? ($isEnvironmentConcern ? 'Concern approved' : 'Match confirmed').' on '.($concern->match_confirmed_at?->format('j M Y') ?: 'a previous date') : ($isEnvironmentConcern ? 'Approve concern' : 'Confirm match') }}</button>
+                <button class="btn primary" type="submit" name="action" value="confirm" {{ $concern->decision==='confirmed'?'disabled':'' }}>{{ $concern->decision==='confirmed' ? ($isEnvironmentConcern ? 'Concern approved' : 'Match confirmed').' on '.($concern->match_confirmed_at?->format('d M Y') ?: 'a previous date') : ($isEnvironmentConcern ? 'Approve concern' : 'Confirm match') }}</button>
                 <button class="btn danger" type="button" data-open="disapproveConcern" {{ $decided ? 'disabled' : '' }}>Disapprove concern</button>
                 @unless($isEnvironmentConcern)<button class="btn outline" type="button" data-open="reassign">Reassign</button>@endunless
               </div>
@@ -108,7 +133,7 @@
   @include('staff.concerns.partials.disapprove-modal', ['concern' => $concern])
 @endif
 {{-- Reassign pop-up --}}
-@unless($isEnvironmentConcern)
+@if($canDecide && ! $isEnvironmentConcern)
 <div class="modal-back {{ $errors->hasAny(['assigned_to', 'reason']) ? 'open' : '' }}" id="reassign" role="dialog" aria-modal="true" aria-labelledby="rTitle">
   <form class="modal" method="POST" action="{{ route('staff.concerns.reassign', $concern) }}">
     @csrf
@@ -116,7 +141,7 @@
     <div class="callout"><b>Current assignment</b>{{ $concern->assigned_to ?: 'Not yet assigned (Municipal Planning and Development Office handles it by default).' }}</div>
 
     <label for="rTo">Assign to</label>
-    <select id="rTo" name="assigned_to">@foreach($offices as $o)<option @selected(old('assigned_to') === $o)>{{ $o }}</option>@endforeach</select>
+    <select class="form-select" id="rTo" name="assigned_to">@foreach($offices as $o)<option @selected(old('assigned_to') === $o)>{{ $o }}</option>@endforeach</select>
 
     <label for="rWhy">Reason for reassignment *</label>
     <textarea id="rWhy" name="reason" maxlength="500" placeholder="Why should this concern go to another office?">{{ old('reason') }}</textarea>
@@ -128,5 +153,5 @@
     </div>
   </form>
 </div>
-@endunless
+@endif
 @endpush

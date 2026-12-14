@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\ConcernTriageController;
 use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\ViolationController;
+use App\Http\Middleware\BlockAdminTriage;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CitizenRegistrationController;
@@ -36,6 +37,7 @@ Route::get('/ordinances/{ordinance}/preview', [ConcernController::class, 'previe
 
 Route::view('/terms-of-use', 'legal.terms')->name('terms.show');
 Route::view('/privacy-policy', 'legal.privacy')->name('privacy.show');
+Route::view('/foi-manual', 'legal.foi')->name('foi.show');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -76,9 +78,14 @@ Route::get('/find-citizen-id/verify/{user}', [AuthController::class, 'showCitize
 
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
+Route::middleware(['auth', 'auth.session', 'session.timeout'])->group(function () {
+    Route::get('/force-password-change', [AuthController::class, 'showForcePasswordChange'])->name('password.force.form');
+    Route::post('/force-password-change', [AuthController::class, 'updateForcePasswordChange'])->name('password.force.update');
+});
+
 Route::middleware(['auth', 'auth.session', 'active', 'session.timeout'])->group(function () {
     Route::get('/change-password', [AuthController::class, 'showForcePasswordChange'])->name('password.force');
-    Route::post('/change-password', [AuthController::class, 'updateForcePasswordChange'])->name('password.force.update');
+    Route::post('/change-password', [AuthController::class, 'updateForcePasswordChange'])->name('password.force.legacy.update');
     Route::redirect('/account/set-password', '/change-password');
     Route::get('/account/profile', [AccountController::class, 'profile'])->name('account.profile');
     Route::get('/account/settings', [AccountController::class, 'settings'])->name('account.settings');
@@ -123,7 +130,7 @@ Route::middleware(['auth', 'auth.session', 'active', 'session.timeout', 'citizen
     Route::get('concerns/draft/photo', [ConcernController::class, 'draftPhoto'])->name('concerns.draft-photo');
     Route::get('concerns/{concern}/photo', [ConcernController::class, 'photo'])->name('concerns.photo');
     Route::delete('concerns/draft', [ConcernController::class, 'clear'])->name('concerns.clear');
-    Route::post('concerns', [ConcernController::class, 'store'])->name('concerns.store');
+    Route::post('concerns', [ConcernController::class, 'store'])->middleware('throttle:5,1')->name('concerns.store');
     Route::get('concerns/{concern}/confirmation', [ConcernController::class, 'confirmation'])->name('concerns.confirmation');
     Route::get('status', [ConcernController::class, 'status'])->name('concerns.status');
 });
@@ -173,14 +180,16 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'auth.session', 'act
     Route::get('audit', [AuditController::class, 'index'])->name('audit.index');
     Route::get('audit/export', [AuditController::class, 'export'])->name('audit.export');
     Route::get('audit/export/csv', [AuditController::class, 'exportCsv'])->name('audit.export.csv');
-    Route::get('concerns', [ConcernTriageController::class, 'index'])->name('concerns.index');
-    Route::get('concerns/{concern}/photo', [ConcernTriageController::class, 'photo'])->name('concerns.photo');
-    Route::post('concerns/{concern}/endorse', [ConcernTriageController::class, 'endorse'])->name('concerns.endorse');
-    Route::post('concerns/{concern}/duplicate', [ConcernTriageController::class, 'markDuplicate'])->name('concerns.duplicate');
-    Route::post('concerns/{concern}/reject', [ConcernTriageController::class, 'reject'])->name('concerns.reject');
-    Route::post('concerns/{concern}/resolve', [ConcernTriageController::class, 'resolve'])->name('concerns.resolve');
-    Route::post('concerns/bulk/merge', [ConcernTriageController::class, 'bulkMerge'])->name('concerns.bulk-merge');
-    Route::post('concerns/bulk/reject', [ConcernTriageController::class, 'bulkReject'])->name('concerns.bulk-reject');
+    Route::middleware(BlockAdminTriage::class)->group(function () {
+        Route::get('concerns', [ConcernTriageController::class, 'index'])->name('concerns.index');
+        Route::get('concerns/{concern}/photo', [ConcernTriageController::class, 'photo'])->name('concerns.photo');
+        Route::post('concerns/{concern}/endorse', [ConcernTriageController::class, 'endorse'])->name('concerns.endorse');
+        Route::post('concerns/{concern}/duplicate', [ConcernTriageController::class, 'markDuplicate'])->name('concerns.duplicate');
+        Route::post('concerns/{concern}/reject', [ConcernTriageController::class, 'reject'])->name('concerns.reject');
+        Route::post('concerns/{concern}/resolve', [ConcernTriageController::class, 'resolve'])->name('concerns.resolve');
+        Route::post('concerns/bulk/merge', [ConcernTriageController::class, 'bulkMerge'])->name('concerns.bulk-merge');
+        Route::post('concerns/bulk/reject', [ConcernTriageController::class, 'bulkReject'])->name('concerns.bulk-reject');
+    });
     Route::get('violations', [ViolationController::class, 'index'])->name('violations.index');
     Route::get('violations/export/csv', [ViolationController::class, 'exportCsv'])->name('violations.export.csv');
     Route::get('violations/export/pdf', [ViolationController::class, 'exportPdf'])->name('violations.export.pdf');
@@ -189,7 +198,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'auth.session', 'act
     Route::get('barangays/export/csv', [BarangayController::class, 'exportCsv'])->name('barangays.export.csv');
     Route::get('barangays/export/pdf', [BarangayController::class, 'exportPdf'])->name('barangays.export.pdf');
     Route::get('accounts', [MemberController::class, 'index'])->name('members.index');
-    Route::get('accounts/import-template', [MemberController::class, 'citizenCsvTemplate'])->name('members.import-template');
+    Route::get('accounts/import-template', [MemberController::class, 'sbMemberCsvTemplate'])->name('members.import-template');
     Route::get('accounts/resident-registry/template', [MemberController::class, 'residentRegistryTemplate'])->name('members.resident-registry.template');
     Route::post('accounts/resident-registry/import', [MemberController::class, 'importResidentRegistry'])->name('members.resident-registry.import');
     Route::get('accounts/{member}/residency-proof', [MemberController::class, 'residencyProof'])->name('members.residency-proof');

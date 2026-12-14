@@ -5,7 +5,7 @@
 @section('lead', 'Community overview: see where concerns are coming from and how many have an ordinance match.')
 @section('crumb', 'Dashboard')
 @section('heading-actions')
-  <span class="muted small">Last updated: {{ now()->format('j M Y, h:i A') }}</span>
+  <span class="muted small">Last updated: {{ now()->format('d M Y') }}</span>
 @endsection
 
 @push('head')
@@ -14,57 +14,33 @@
 
 @section('content')
 {{-- Key indicators --}}
-<div class="kpi-grid stats dashboard-stats civic-kpi-grid civic-kpi-grid--five">
-  <a class="kpi-card kpi-card--primary stat dashboard-stat civic-kpi civic-kpi-primary" href="{{ route('staff.concerns.index') }}" title="View all concerns">
-    <div class="dashboard-stat-copy civic-kpi-copy">
-      <span class="civic-kpi-label dashboard-kpi-label" style="display:block!important;visibility:visible!important;opacity:1!important;color:rgba(255,255,255,.85)!important;">Total concerns</span>
-      <b class="civic-kpi-value">{{ number_format($total) }}</b>
-      <span class="civic-kpi-trend">{{ number_format($todayCount) }} today</span>
-    </div>
-    <span class="civic-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M4 7v14h3M10 12h6M10 16h6"/></svg></span>
-  </a>
-  <a class="kpi-card stat dashboard-stat civic-kpi civic-kpi-secondary" href="{{ route('staff.concerns.index',['status'=>'Reviewed']) }}" title="View reviewed concerns">
-    <div class="dashboard-stat-copy civic-kpi-copy">
-      <span class="civic-kpi-label dashboard-kpi-label">Matched</span>
-      <b class="civic-kpi-value">{{ number_format($matched) }}</b>
-    </div>
-    <span class="civic-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span>
-  </a>
-  <a class="kpi-card stat dashboard-stat civic-kpi civic-kpi-secondary" href="{{ route('staff.concerns.index',['status'=>'Needs review']) }}" title="View concerns needing review">
-    <div class="dashboard-stat-copy civic-kpi-copy">
-      <span class="civic-kpi-label dashboard-kpi-label">Pending</span>
-      <b class="civic-kpi-value">{{ number_format($pending) }}</b>
-    </div>
-    <span class="civic-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>
-  </a>
-  <a class="kpi-card stat dashboard-stat civic-kpi civic-kpi-secondary" href="{{ route('staff.recurring') }}" title="View recurring issues">
-    <div class="dashboard-stat-copy civic-kpi-copy">
-      <span class="civic-kpi-label dashboard-kpi-label">Recurring issues</span>
-      <b class="civic-kpi-value">{{ $recurring }}</b>
-    </div>
-    <span class="civic-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17 9 12l4 3 7-8"/><path d="M15 7h5v5"/></svg></span>
-  </a>
-  <a class="kpi-card stat dashboard-stat civic-kpi civic-kpi-secondary" href="{{ route('staff.ordinances.index') }}" title="View flagged ordinances">
-    <div class="dashboard-stat-copy civic-kpi-copy">
-      <span class="civic-kpi-label dashboard-kpi-label">Ordinances flagged</span>
-      <b class="civic-kpi-value">{{ $flagged }}</b>
-    </div>
-    <span class="civic-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 13h7M9 17h7"/></svg></span>
-  </a>
+<div class="row g-3 shared-kpi-grid" aria-label="Community overview">
+  <x-kpi-card label="Total concerns" :value="number_format($total)" :href="route('staff.concerns.index')" :detail="number_format($todayCount).' today'" primary>
+    <x-slot:icon><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M4 7v14h3M10 12h6M10 16h6"/></svg></x-slot:icon>
+  </x-kpi-card>
+  <x-kpi-card label="Matched" :value="number_format($matched)" :href="route('staff.concerns.index', ['status' => 'Reviewed'])">
+    <x-slot:icon><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></x-slot:icon>
+  </x-kpi-card>
+  <x-kpi-card label="Pending" :value="number_format($pending)" :href="route('staff.concerns.index', ['status' => 'Needs review'])">
+    <x-slot:icon><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></x-slot:icon>
+  </x-kpi-card>
+  <x-kpi-card label="Recurring issues" :value="$recurring" :href="route('staff.recurring')">
+    <x-slot:icon><svg viewBox="0 0 24 24"><path d="M4 17 9 12l4 3 7-8"/><path d="M15 7h5v5"/></svg></x-slot:icon>
+  </x-kpi-card>
 </div>
 
 {{-- Filters (the page reloads with the chosen values) --}}
 <form class="filters sb-filter-bar card" id="filters" method="GET" action="{{ route('staff.dashboard') }}">
   <div><label for="fb">Barangay</label>
-    <select id="fb" name="barangay"><option value="">All barangays</option>
+    <select class="form-select" id="fb" name="barangay"><option value="">All barangays</option>
       @foreach(collect(config('concerns.barangays'))->sort() as $b)<option value="{{ $b }}" @selected($barangay === $b)>{{ $b }}</option>@endforeach
     </select></div>
   <div><label for="fc">Category</label>
-    <select id="fc" name="category"><option value="">All categories</option>
+    <select class="form-select" id="fc" name="category"><option value="">All categories</option>
       @foreach(config('concerns.categories') as $k => $c)@if(($c['selectable'] ?? true) || $k === 'other')<option value="{{ $k }}" @selected($category === $k)>{{ $c['label'] }}</option>@endif @endforeach
     </select></div>
   <div><label for="fd">Date range</label>
-    <select id="fd" name="period">
+    <select class="form-select" id="fd" name="period">
       <option value="today" @selected($period==='today')>Today</option>
       <option value="week" @selected($period==='week')>This week</option>
       <option value="month" @selected($period==='month')>This month</option>
@@ -82,7 +58,7 @@
     <div class="heat-wrap">
       <div class="map-tools map-toolbar">
         <div class="map-toggles" aria-label="Map layers">
-          <label><input id="toggleHeatmap" type="checkbox" checked> Show heatmap</label>
+          <label><input id="toggle-heatmap" type="checkbox" checked> Show heatmap</label>
           <label><input id="toggleRecurring" type="checkbox" checked> Show recurring issue markers</label>
         </div>
         <div class="map-legend" aria-label="Map legend">
@@ -99,7 +75,16 @@
 
   <section class="card dashboard-panel dashboard-panel-coverage">
     <h2>Ordinance Match Coverage</h2>
-    <p class="muted small">Coverage for the selected date range. Disapproved concerns are excluded.</p>
+    <p class="muted small">Coverage follows the selected date range (This month by default); the first three KPIs show all-time totals for the selected barangay/category. Recurring issues use the selected period. Disapproved concerns are excluded.</p>
+    @php
+      $coverageCounts = collect($coverage)->keyBy('label');
+      $coverageTotal = collect($coverage)->sum('count');
+      $coverageBreakdown = [
+        ['label' => 'Matched', 'count' => data_get($coverageCounts->get('Matched'), 'count', 0), 'tone' => 'matched'],
+        ['label' => 'Pending Review', 'count' => data_get($coverageCounts->get('Pending'), 'count', 0), 'tone' => 'pending'],
+        ['label' => 'Unmatched / Policy Gap', 'count' => data_get($coverageCounts->get('Unmatched / Policy Gap'), 'count', 0), 'tone' => 'gap'],
+      ];
+    @endphp
     <div class="dashboard-chart-box dashboard-coverage-chart">
       <canvas id="coverageChart" aria-label="Doughnut chart of ordinance match coverage" role="img"></canvas>
       <div class="dashboard-coverage-center" aria-hidden="true">
@@ -107,12 +92,26 @@
         <span>Match Rate</span>
       </div>
     </div>
-    <div class="dashboard-coverage-legend" aria-label="Match coverage counts">
-      @foreach($coverage as $item)
-        <div class="dashboard-coverage-legend-item">
-          <span class="dashboard-coverage-legend-dot" aria-hidden="true"></span>
-          <span>{{ $item['label'] }}</span>
-          <strong>{{ number_format($item['count']) }}</strong>
+    <div class="dashboard-coverage-breakdown" aria-label="Match coverage counts and percentages">
+      @foreach($coverageBreakdown as $item)
+        @php
+          $percentage = $coverageTotal > 0 ? ($item['count'] / $coverageTotal) * 100 : 0;
+          $formattedPercentage = number_format($percentage, 1, '.', '');
+        @endphp
+        <div class="dashboard-coverage-row" data-tone="{{ $item['tone'] }}">
+          <div class="dashboard-coverage-row-heading">
+            <span class="dashboard-coverage-row-label">
+              <span class="dashboard-coverage-row-dot" aria-hidden="true"></span>
+              {{ $item['label'] }}
+            </span>
+            <span class="dashboard-coverage-row-value">
+              <strong>{{ number_format($item['count']) }}</strong>
+              <span>{{ number_format($percentage, 1) }}%</span>
+            </span>
+          </div>
+          <div class="dashboard-coverage-progress" role="progressbar" aria-label="{{ $item['label'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $formattedPercentage }}" aria-valuetext="{{ number_format($item['count']) }} concerns, {{ number_format($percentage, 1) }}%">
+            <span class="dashboard-coverage-progress-fill" style="width: {{ $formattedPercentage }}%"></span>
+          </div>
         </div>
       @endforeach
     </div>

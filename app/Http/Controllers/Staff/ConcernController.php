@@ -13,31 +13,78 @@ use App\Services\OrdinanceMatcher;
 use App\Services\ViolationStrikeManager;
 use App\Support\ExportSecurity;
 use App\Support\SimpleReportPdf;
+use App\Support\WorkingDayCalculator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
-/** SB members reviewing concerns: list, detail with candidate ordinances, and their decisions. */
+/** Staff and SB members reviewing concerns, ordinance matches, and their decisions. */
 class ConcernController extends Controller
 {
+    private const MENRO_OFFICE = 'MENRO (Environment & Sanitation)';
+
     /** All concerns, with search, status, barangay and category filters. 15 per page. */
     public function index(Request $request)
     {
         $filters = $request->only(['q', 'category', 'barangay']);
         $status  = $request->query('status');
+        $myOfficeQueue = $this->myOfficeQueueRequested($request);
+        $groupBy = $request->boolean('group_by');
+        $canTriage = $this->canManageConcerns($request->user());
 
-        $query = Concern::with(['user.barangay', 'matchedOrdinance'])->filter($filters)->staffStatus($status);
-        $concerns = $query
-            ->latest('submitted_at')->paginate(15)->withQueryString();
+        $query = Concern::with([
+            'user.barangay',
+            'matchedOrdinance',
+            'matches.ordinance',
+            'masterTicket',
+        ])->withCount('duplicateTickets')->filter($filters)->staffStatus($status);
+        $this->applyMyOfficeQueue($query, $request);
+        if ($groupBy) {
+            $query
+                ->orderBy('concerns.barangay')
+                ->orderByRaw("COALESCE((SELECT concern_matches.ordinance_id FROM concern_matches INNER JOIN ordinances ON ordinances.id = concern_matches.ordinance_id WHERE concern_matches.concern_id = concerns.id AND ordinances.status = 'Active' AND ordinances.jurisdiction = 'Municipality of Victoria' AND ordinances.ordinance_type = 'Regulatory' ORDER BY concern_matches.score DESC, concern_matches.id ASC LIMIT 1), concerns.matched_ordinance_id, 0)")
+                ->orderByRaw('COALESCE(concerns.submitted_at, concerns.created_at) ASC')
+                ->orderBy('concerns.id');
+        } else {
+            $query->latest('submitted_at');
+        }
+        $concerns = $query->paginate(15)->withQueryString();
+        $matchingRules = config('ordinance_matching');
+        $concerns->getCollection()->each(function (Concern $concern) use ($matchingRules) {
+            foreach ($concern->matches as $match) {
+                $reweighted = OrdinanceMatcher::reweightSavedBreakdown(
+                    (array) ($match->reasons ?? []),
+                    $match->ordinance?->isMatchingEligible() ?? false,
+                    $matchingRules,
+                );
+                if ($reweighted === null) {
+                    continue;
+                }
+
+                $match->setAttribute('score', $reweighted['score']);
+                $match->setAttribute('reasons', $reweighted['breakdown']);
+            }
+        });
+        $activeOrdinances = $canTriage
+            ? Ordinance::published()->orderBy('number')->get(['id', 'number', 'title'])
+            : collect();
 
         return view('staff.concerns.index', [
             'concerns' => $concerns,
-            'filters'  => $request->only(['q', 'category', 'barangay', 'status']),
+            'filters'  => array_merge($request->only(['q', 'category', 'barangay', 'status']), [
+                'my_office' => $myOfficeQueue,
+                'group_by' => $groupBy,
+            ]),
             'total'    => Concern::count(),
+            'canTriage' => $canTriage,
+            'activeOrdinances' => $activeOrdinances,
         ]);
     }
 
@@ -96,10 +143,12 @@ class ConcernController extends Controller
         $filters = $request->only(['q', 'category', 'barangay']);
         $status = $request->query('status');
 
-        return Concern::with(['user:id,name,violation_count', 'matchedOrdinance'])
+        $query = Concern::with(['user:id,name,violation_count', 'matchedOrdinance'])
             ->filter($filters)
             ->staffStatus($status)
             ->latest('submitted_at');
+
+        return $this->applyMyOfficeQueue($query, $request);
     }
 
     private function standardConcernHeaders(): array
@@ -147,6 +196,9 @@ class ConcernController extends Controller
      */
     public function show(Request $request, Concern $concern, OrdinanceMatcher $matcher)
     {
+        $canDecide = $this->canManageConcerns($request->user());
+        $canSuggestNew = $request->user()->isSbMember() || $canDecide;
+
         if (! $concern->viewed_at) {
             if (! $concern->analyzed_at) $matcher->matchAndSave($concern);
 
@@ -182,6 +234,8 @@ class ConcernController extends Controller
                 'concern'   => $concern,
                 'ordinances' => Ordinance::published()->orderBy('title')->get(['id', 'title', 'number']),
                 'photoAvailable' => $photoAvailable,
+                'canDecide' => $canDecide,
+                'canSuggestNew' => $canSuggestNew,
             ]);
         }
 
@@ -207,11 +261,14 @@ class ConcernController extends Controller
             'selected' => $selected,
             'section'  => $selected['match']->ordinance->bestSection($selected['hits']),
             'offices'  => $this->offices($concern),
+            'endorsementOffices' => $this->endorsementOffices($concern),
             'photoAvailable' => $photoAvailable,
+            'canDecide' => $canDecide,
+            'canSuggestNew' => $canSuggestNew,
         ]);
     }
 
-    /** Serve a concern photo privately to an authenticated SB member. */
+    /** Serve a concern photo privately to an authenticated staff or SB member. */
     public function photo(Concern $concern)
     {
         if (! $concern->photo_path || ! Storage::disk('local')->exists($concern->photo_path)) {
@@ -227,59 +284,90 @@ class ConcernController extends Controller
     /** Confirm the selected ordinance match. */
     public function decide(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern, true);
-
-        if ($concern->decision === 'confirmed') {
-            return back()->withErrors(['decision' => 'This match was already confirmed and cannot be confirmed twice.']);
-        }
+        $this->authorizeConcernMutation($request);
 
         $data = $request->validate([
             'action'       => ['required', Rule::in(['confirm'])],
             'ordinance_id' => ['required', Rule::exists('ordinances', 'id')->where('status', 'Active')],
+            'assigned_to'  => ['required', 'string', 'max:160', Rule::in($this->endorsementOffices($concern))],
+            'sla_tier_days' => ['required', 'integer', Rule::in([3, 7, 20])],
             'note'         => ['required', 'string', 'max:500'],
         ], [
             'ordinance_id.exists' => 'Select an active ordinance before confirming the match.',
+            'assigned_to.required' => 'Select the office responsible for resolving this concern.',
+            'sla_tier_days.in' => 'Select a 3, 7, or 20 working-day resolution target.',
             'note.required' => 'Please add a message before confirming the match.',
         ]);
 
-        $ordinance = Ordinance::findOrFail($data['ordinance_id']);
         $note      = trim($data['note'] ?? '');
         $environmentConcern = $concern->isEnvironmentRelated();
 
-        $concern->forceFill([
-            'decision'             => 'confirmed',
-            'matched_ordinance_id' => $ordinance->id,
-            'reviewed_at'          => now(),
-            'reviewed_by'          => $request->user()->id,
-            'rejection_reason'     => null,
-            'match_confirmed_at'   => now(),
-        ])->save();
+        DB::transaction(function () use ($request, $concern, $data, $note, $environmentConcern) {
+            $ticket = Concern::whereKey($concern->id)->lockForUpdate()->firstOrFail();
+            $this->ensureOpenTicket($ticket);
+            if ($ticket->decision === 'confirmed') {
+                throw ValidationException::withMessages([
+                    'decision' => 'This match was already confirmed and cannot be confirmed twice.',
+                ]);
+            }
 
-        $concern->log(($environmentConcern ? 'Concern approved: ' : 'Match confirmed: ')
-            .$ordinance->title.'.'.($note !== '' ? ' Note: '.$note : ''));
-        AuditLogger::activity(
-            $environmentConcern ? 'Environment concern approved' : 'Match confirmed',
-            $concern->reference.' · '.$ordinance->title
-        );
-        Notification::create([
-            'user_id' => $concern->user_id,
-            'title' => $environmentConcern ? 'Concern approved' : 'Concern reviewed',
-            'message' => $environmentConcern
-                ? 'Concern '.$concern->reference.' was approved.'
-                : 'Municipal staff reviewed concern '.$concern->reference.'.',
-            'type' => 'concern',
-            'link' => route('concerns.status', ['ref' => $concern->reference]),
-        ]);
+            $ordinance = Ordinance::query()
+                ->whereKey($data['ordinance_id'])
+                ->where('status', 'Active')
+                ->lockForUpdate()
+                ->firstOrFail();
+            $submittedAt = $ticket->submitted_at ?: now();
+            $tierDays = (int) $data['sla_tier_days'];
+
+            $ticket->forceFill([
+                'triage_status' => 'in_progress',
+                'decision' => 'confirmed',
+                'matched_ordinance_id' => $ordinance->id,
+                'matched_at' => $ticket->matched_at ?: now(),
+                'reviewed_at' => now(),
+                'reviewed_by' => $request->user()->id,
+                'rejection_reason' => null,
+                'match_confirmed_at' => now(),
+                'assigned_to' => $data['assigned_to'],
+                'sla_tier_days' => $tierDays,
+                'eo6_deadline_at' => $ticket->eo6_deadline_at ?: $submittedAt->copy()->addHours(72),
+                'ra11032_deadline_at' => WorkingDayCalculator::add($submittedAt->copy(), $tierDays),
+            ])->save();
+
+            $ticket->log(
+                ($environmentConcern ? 'Concern approved and endorsed to ' : 'Match confirmed and endorsed to ')
+                    .$data['assigned_to'].' for '.$tierDays.' working days. '.$ordinance->title.'.'
+                    .($note !== '' ? ' Note: '.$note : ''),
+                $request->user(),
+            );
+            AuditLogger::activity(
+                $environmentConcern ? 'Environment concern approved and endorsed' : 'Match confirmed and endorsed',
+                $ticket->reference.' · '.$data['assigned_to'].' · '.$tierDays.' working days · '.$ordinance->title,
+                $request->user(),
+            );
+            Notification::create([
+                'user_id' => $ticket->user_id,
+                'title' => $environmentConcern ? 'Concern approved' : 'Concern reviewed',
+                'message' => 'Concern '.$ticket->reference.' was endorsed to '.$data['assigned_to']
+                    .' with a '.$tierDays.' working-day resolution target.',
+                'type' => 'concern',
+                'link' => route('concerns.status', ['ref' => $ticket->reference]),
+            ]);
+        });
 
         $message = $environmentConcern ? 'Concern approved.' : 'Match confirmed.';
+        $statusMessage = $message.' Reviewed by '.$request->user()->username.'.';
+        if ($request->boolean('from_index')) {
+            return $this->redirectToConcernIndex($request)->with('status', $statusMessage);
+        }
 
-        return redirect()->route('staff.dashboard')->with('status', $message.' Reviewed by '.$request->user()->username.'.');
+        return redirect()->route('staff.dashboard')->with('status', $statusMessage);
     }
 
     /** Disapprove a concern and record at most one strike for selected violation categories. */
     public function disapprove(Request $request, Concern $concern, ViolationStrikeManager $strikeManager)
     {
-        $this->authorizeConcernMutation($request, $concern, true);
+        $this->authorizeConcernMutation($request);
 
         $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);
         $data = $request->validate([
@@ -399,7 +487,17 @@ class ConcernController extends Controller
         });
 
         if ($result !== null) {
-            return back()->withErrors(['disapprove' => $result]);
+            $redirect = $request->boolean('from_index')
+                ? $this->redirectToConcernIndex($request)
+                : back();
+
+            return $redirect->withErrors(['disapprove' => $result]);
+        }
+
+        if ($request->boolean('from_index')) {
+            return $this->redirectToConcernIndex($request)
+                ->with('status', 'Concern disapproved and the decision was recorded.')
+                ->with('status_type', 'error');
         }
 
         return back()
@@ -410,7 +508,7 @@ class ConcernController extends Controller
     /** Send the concern to another office, with a reason (shown in the activity log). */
     public function reassign(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern);
+        $this->authorizeConcernMutation($request);
 
         $data = $request->validate([
             'assigned_to' => ['required', Rule::in($this->offices($concern))],
@@ -427,7 +525,7 @@ class ConcernController extends Controller
     /** No-match page: link an ordinance by hand. */
     public function link(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern, true);
+        $this->authorizeConcernMutation($request);
 
         $data = $request->validate([
             'ordinance_id' => ['required', Rule::exists('ordinances', 'id')->where('status', 'Active')],
@@ -468,7 +566,7 @@ class ConcernController extends Controller
     /** No-match page: mark the concern as unmatched (it counts as reviewed). */
     public function unmatched(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern, true);
+        $this->authorizeConcernMutation($request);
         $environmentConcern = $concern->isEnvironmentRelated();
         if ($environmentConcern) {
             return back()->withErrors([
@@ -509,7 +607,7 @@ class ConcernController extends Controller
 
     public function snooze(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern);
+        $this->authorizeConcernMutation($request);
 
         $concern->forceFill(['reminder_snoozed_at' => now()->addDay()])->save();
         $concern->log('Review reminder snoozed for one day', auth()->user());
@@ -520,7 +618,11 @@ class ConcernController extends Controller
     /** No-match page: flag the concern as a possible new ordinance for the Sangguniang Bayan. */
     public function suggestNew(Request $request, Concern $concern)
     {
-        $this->authorizeConcernMutation($request, $concern);
+        if ($request->user()->isStaff()) {
+            $this->authorizeConcernMutation($request);
+        } elseif (! $request->user()->isSbMember()) {
+            abort(403, 'Only MENRO Staff or SB Members may draft legislative concern suggestions.');
+        }
 
         $concern->forceFill(['suggest_new' => true])->save();
 
@@ -545,18 +647,101 @@ class ConcernController extends Controller
         return $offices->push('Barangay Captain of '.$concern->barangay)->unique()->values()->all();
     }
 
-    private function authorizeConcernMutation(Request $request, Concern $concern, bool $decisionAction = false): void
+    private function endorsementOffices(Concern $concern): array
     {
-        if (! $concern->isEnvironmentRelated()) {
-            return;
+        return [
+            'MENRO',
+            'Barangay Captain of '.$concern->barangay,
+        ];
+    }
+
+    private function myOfficeQueueRequested(Request $request): bool
+    {
+        return $request->boolean('my_office');
+    }
+
+    private function redirectToConcernIndex(Request $request)
+    {
+        $query = [];
+        $serializedQuery = $request->input('index_query');
+        if (is_string($serializedQuery)) {
+            parse_str($serializedQuery, $query);
+        }
+        $filters = [];
+        foreach (['q', 'category', 'barangay', 'status', 'my_office', 'group_by'] as $key) {
+            if (array_key_exists($key, $query) && is_scalar($query[$key])) {
+                $filters[$key] = $query[$key];
+            }
         }
 
-        if (! $decisionAction) {
-            abort(403, 'Environment concerns may only be approved or disapproved by assigned Environment Committee members.');
+        return redirect()->route('staff.concerns.index', $filters);
+    }
+
+    private function applyMyOfficeQueue(Builder $query, Request $request): Builder
+    {
+        if (! $this->myOfficeQueueRequested($request)) {
+            return $query;
         }
 
-        if (! $request->user()->isEnvironmentCommitteeMember()) {
-            abort(403, 'Only SB members assigned to the Environment Committee may approve or disapprove Environment concerns.');
+        $user = $request->user();
+        $office = trim((string) $user?->office_or_committee);
+        $officeNames = collect([$office, Str::before($office, ' (')])
+            ->map(fn (string $name) => mb_strtolower(trim($name)))
+            ->filter()
+            ->unique()
+            ->values();
+        $assignedCategories = collect($user?->assigned_categories ?? [])
+            ->filter(fn ($category) => is_string($category) && array_key_exists($category, config('concerns.categories', [])))
+            ->values();
+
+        if ($officeNames->isEmpty() && $assignedCategories->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $assignment) use ($officeNames, $assignedCategories) {
+            $hasCondition = false;
+            foreach ($officeNames as $officeName) {
+                $method = $hasCondition ? 'orWhere' : 'where';
+                $assignment->{$method}(function (Builder $officeMatch) use ($officeName) {
+                    $officeMatch->whereRaw('LOWER(TRIM(assigned_to)) = ?', [$officeName]);
+                    if ($officeName === 'barangay captain') {
+                        $officeMatch->orWhereRaw('LOWER(TRIM(assigned_to)) LIKE ?', ['barangay captain of %']);
+                    }
+                });
+                $hasCondition = true;
+            }
+            foreach ($assignedCategories as $category) {
+                $method = $hasCondition ? 'orWhereJsonContains' : 'whereJsonContains';
+                $assignment->{$method}('categories', $category);
+                $hasCondition = true;
+            }
+        });
+    }
+
+    private function ensureOpenTicket(Concern $concern): void
+    {
+        if (! in_array($concern->triage_status, ['pending_review', 'in_progress'], true)) {
+            throw ValidationException::withMessages([
+                'decision' => 'Only pending or in-progress concerns can be endorsed.',
+            ]);
+        }
+    }
+
+    private function canManageConcerns(User $user): bool
+    {
+        return $user->role === 'staff'
+            && trim((string) $user->office_or_committee) === self::MENRO_OFFICE;
+    }
+
+    private function authorizeConcernMutation(Request $request): void
+    {
+        $user = $request->user();
+        if ($user->role === 'sb_member') {
+            abort(403, 'SB Members have read-only access to concern triage actions.');
+        }
+
+        if (! $this->canManageConcerns($user)) {
+            abort(403, 'Only MENRO Staff assigned to MENRO (Environment & Sanitation) may perform concern triage actions.');
         }
     }
 

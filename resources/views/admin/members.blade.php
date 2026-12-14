@@ -54,21 +54,29 @@
     $failedCount = count($importSummary['failed'] ?? []);
     $insertedCount = (int) ($importSummary['inserted'] ?? 0);
     $skippedCount = (int) ($importSummary['skipped'] ?? 0);
-    $summaryClass = $insertedCount === 0 && $failedCount > 0
+    $emailFailureCount = (int) ($importSummary['email_failures'] ?? 0);
+    $hasFailures = $failedCount > 0 || $emailFailureCount > 0;
+    $summaryClass = $insertedCount === 0 && $hasFailures
       ? 'import-summary-error'
-      : ($insertedCount > 0 && $failedCount > 0
+      : ($insertedCount > 0 && $hasFailures
         ? 'import-summary-warning'
         : ($failedCount === 0 && ($insertedCount > 0 || $skippedCount > 0)
           ? 'import-summary-success'
           : 'import-summary-neutral'));
   @endphp
-  <section class="import-summary {{ $summaryClass }}" role="{{ $failedCount > 0 ? 'alert' : 'status' }}" aria-labelledby="import-summary-title">
+  <section class="import-summary {{ $summaryClass }}" role="{{ $hasFailures ? 'alert' : 'status' }}" aria-labelledby="import-summary-title">
     <h2 id="import-summary-title">{{ $importSummary['type'] }} Import Summary</h2>
     <dl class="import-summary-counts">
       <div><dt>Inserted</dt><dd>{{ $insertedCount }}</dd></div>
       <div><dt>Skipped Duplicates</dt><dd>{{ $skippedCount }}</dd></div>
       <div><dt>Failed Rows</dt><dd>{{ $failedCount }}</dd></div>
+      @if($emailFailureCount > 0)
+        <div><dt>Temporary Password Email Failures</dt><dd>{{ $emailFailureCount }}</dd></div>
+      @endif
     </dl>
+    @if($emailFailureCount > 0)
+      <p role="alert">Temporary password emails could not be delivered for {{ $emailFailureCount }} account(s). Check the application logs and resend those credentials.</p>
+    @endif
     @if($failedCount > 0)
       <ul class="import-summary-errors">
         @foreach($importSummary['failed'] as $failure)<li>{{ $failure }}</li>@endforeach
@@ -89,7 +97,7 @@
       import-dialog="importAccounts"
       :import-options="[
         ['label' => 'Import Resident RBI (Masterlist)', 'dialog' => 'importAccounts', 'mode' => 'rbi'],
-        ['label' => 'Import Staff / SB Accounts', 'dialog' => 'importAccounts', 'mode' => 'personnel'],
+        ['label' => 'Import SB Member Accounts', 'dialog' => 'importAccounts', 'mode' => 'personnel'],
       ]"
       :csv-url="route('admin.members.export.csv', request()->query())"
     />
@@ -100,7 +108,7 @@
         <input id="account-search" type="search" name="q" value="{{ $filters['q'] }}" placeholder="Name, username, email or ID number">
       </label>
       <label class="admin-filter-field" for="account-role">Role
-        <select id="account-role" name="role">
+        <select class="form-select" id="account-role" name="role">
           <option value="">All roles</option>
           <option value="citizen" @selected($filters['role']==='citizen')>Citizen</option>
           <option value="staff" @selected($filters['role']==='staff')>Staff</option>
@@ -109,7 +117,7 @@
         </select>
       </label>
       <label class="admin-filter-field" for="account-status">Status
-        <select id="account-status" name="status">
+        <select class="form-select" id="account-status" name="status">
           <option value="">All statuses</option>
           <option value="active" @selected($filters['status']==='active')>Active</option>
           <option value="pending" @selected($filters['status']==='pending')>Pending Activation</option>
@@ -133,7 +141,12 @@
         @php
           $accountStatus = match ($member->status) {
             'active' => ['Active', 'green'],
-            'pending' => [$member->must_change_password || $member->is_victoria_masterlist ? 'Pending Email Activation' : 'Pending Residency Review', 'warning'],
+            'pending' => [
+              $member->role === 'citizen'
+                ? ($member->is_victoria_masterlist ? 'Pending Email Activation' : 'Pending Residency Review')
+                : ($member->must_change_password ? 'Pending Password Change' : 'Pending Review'),
+              'warning',
+            ],
             'suspended' => ['Suspended', 'red'],
             default => ['Inactive', 'grey'],
           };
@@ -193,12 +206,21 @@
   </x-slot:footer>
 </x-admin.table-card>
 <section class="card"><h2>Activity summary</h2><p class="muted small">Latest 10 account actions.</p>
-@forelse($activity as $log)<div class="top-rule act"><b>{{ $log->event }}</b><div class="muted small">{{ $log->actor_name }} · {{ $log->detail }}</div><div class="muted small">{{ $log->created_at->format('j M Y, h:i A') }}</div></div>@empty<p class="muted">No activity recorded yet.</p>@endforelse
+@forelse($activity as $log)<div class="top-rule act"><b>{{ $log->event }}</b><div class="muted small">{{ $log->actor_name }} · {{ $log->detail }}</div><div class="muted small">{{ $log->created_at->format('d M Y, h:i A') }}</div></div>@empty<p class="muted">No activity recorded yet.</p>@endforelse
 </section>
 
 @foreach($members as $member)
 @php
   $isEditingMember = request()->query('edit_member') == $member->id;
+  $editRole = $isEditingMember ? old('role', $member->role) : $member->role;
+  $editOffice = $isEditingMember ? old('office_or_committee', $member->office_or_committee) : $member->office_or_committee;
+  if (! filled($editOffice)) {
+    $editOffice = match ($editRole) {
+      'staff' => 'MENRO (Environment & Sanitation)',
+      'sb_member' => 'SB Committee on Environment',
+      default => null,
+    };
+  }
 @endphp
 <dialog id="edit-{{ $member->id }}" class="dialog account-edit-dialog" aria-labelledby="edit-title-{{ $member->id }}">
   <div class="account-edit-header">
@@ -223,19 +245,32 @@
       @if(! $member->isAdmin() || $member->id !== auth()->id())
       <div class="field">
         <label for="role-{{ $member->id }}">System Role *</label>
-        <select id="role-{{ $member->id }}" name="role" required data-original-value="{{ $member->role }}" data-confirm-role-change="Changing this system role changes account permissions. Continue?">
+        <select class="form-select" id="role-{{ $member->id }}" name="role" required data-member-role-select="{{ $member->id }}" data-original-value="{{ $member->role }}" data-confirm-role-change="Changing this system role changes account permissions. Continue?">
           <option value="citizen" @selected(($isEditingMember ? old('role', $member->role) : $member->role) === 'citizen')>Citizen</option>
-          <option value="staff" @selected(($isEditingMember ? old('role', $member->role) : $member->role) === 'staff')>Staff</option>
+          <option value="staff" @selected(($isEditingMember ? old('role', $member->role) : $member->role) === 'staff')>Municipal Staff</option>
           <option value="sb_member" @selected(($isEditingMember ? old('role', $member->role) : $member->role) === 'sb_member')>SB Member</option>
           <option value="admin" @selected(($isEditingMember ? old('role', $member->role) : $member->role) === 'admin')>Administrator</option>
         </select>
         @if($isEditingMember)@error('role', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif
       </div>
+      <div class="field" id="office-field-{{ $member->id }}" @if(! in_array($editRole, ['staff', 'sb_member'], true)) hidden @endif>
+        <label for="office-{{ $member->id }}">Office / committee (for Staff or SB Member)</label>
+        <input class="form-control" id="office-{{ $member->id }}" name="office_or_committee" list="office-options-{{ $member->id }}" value="{{ $editOffice }}" maxlength="100" placeholder="Choose a preset or enter a custom office">
+        <datalist id="office-options-{{ $member->id }}">
+          @if($editRole === 'staff')
+            <option value="MENRO (Environment &amp; Sanitation)"></option>
+          @elseif($editRole === 'sb_member')
+            <option value="SB Committee on Environment"></option>
+          @endif
+        </datalist>
+        <small class="account-edit-help">Choose a preset or type a custom office/committee. Saved for Staff and SB Member accounts.</small>
+        @if($isEditingMember)@error('office_or_committee', 'editMember')<div class="error" role="alert">{{ $message }}</div>@enderror @endif
+      </div>
       @endif
       @unless($member->isAdmin())
         <div class="field">
           <label for="barangay-{{ $member->id }}">Registered Barangay @if($member->role === 'citizen')*@else(optional)@endif</label>
-          <select id="barangay-{{ $member->id }}" name="barangay" @required($member->role === 'citizen')>
+          <select class="form-select" id="barangay-{{ $member->id }}" name="barangay" @required($member->role === 'citizen')>
             <option value="">Choose barangay...</option>
             @foreach($barangays as $barangay)
               <option value="{{ $barangay->name }}" @selected(($isEditingMember ? old('barangay', $member->barangay?->name) : $member->barangay?->name) === $barangay->name)>{{ $barangay->name }}{{ $barangay->is_active ? '' : ' (inactive)' }}</option>
@@ -303,7 +338,7 @@
     @if($member->status === 'suspended')
       <span class="muted small">Suspension is lifted by dismissing a violation.</span>
     @elseif($member->status === 'pending' && $member->must_change_password)
-      <span class="muted small">Awaiting email activation code verification.</span>
+      <span class="muted small">{{ $member->role === 'citizen' ? 'Awaiting email activation code verification.' : 'Awaiting first sign-in and permanent password setup.' }}</span>
     @elseif($member->status === 'pending' && $member->role === 'citizen' && ! $member->is_victoria_masterlist)
       <form method="POST" action="{{ route('admin.members.reject-registration', $member) }}" data-confirm="Reject this registration and permanently delete the uploaded residency proof?">@csrf<button type="submit" class="btn small-btn danger">Reject registration</button></form>
       <form method="POST" action="{{ route('admin.members.toggle',$member) }}" class="edit-toggle-form" data-confirm="Approve this registration and allow the citizen to sign in?">@csrf<button type="submit" class="btn small-btn primary">Approve registration</button></form>
@@ -346,9 +381,29 @@
 @endforeach
 
 <dialog id="addAccount" class="dialog account-editor-dialog">
+  @php
+    $addAccountRole = old('role', 'citizen');
+    $addAccountOffice = old('office_or_committee');
+    if (! filled($addAccountOffice)) {
+      $addAccountOffice = match ($addAccountRole) {
+        'staff' => 'MENRO (Environment & Sanitation)',
+        'sb_member' => 'SB Committee on Environment',
+        default => null,
+      };
+    }
+  @endphp
   <form method="POST" action="{{ route('admin.members.store') }}" class="stack account-editor-form">@csrf
     <h2>+ Add Account</h2>
-    <p class="muted small">Provision a citizen account. A random temporary password and 6-digit email activation code are sent to the registered address; the person must verify the code and change the password.</p>
+    <p class="muted small">Staff, SB Member, and Admin accounts receive a random temporary password by email and must set a permanent password on first sign-in. Citizen accounts continue through email verification.</p>
+    <div class="field">
+      <label for="new-account-role">Role *</label>
+      <select class="form-select" id="new-account-role" name="role" required>
+        <option value="citizen" @selected(old('role', 'citizen') === 'citizen')>Citizen</option>
+        <option value="staff" @selected(old('role') === 'staff')>Municipal Staff</option>
+        <option value="sb_member" @selected(old('role') === 'sb_member')>SB Member</option>
+      </select>
+      @error('role')<div class="error">{{ $message }}</div>@enderror
+    </div>
     <div class="field">
       <label for="new-account-id">ID number *</label>
       <input id="new-account-id" name="id_number" value="{{ old('id_number') }}" maxlength="60" required>
@@ -371,13 +426,25 @@
     </div>
     <div class="field">
       <label for="new-account-barangay">Registered Barangay <span data-account-barangay-label>*</span></label>
-      <select id="new-account-barangay" name="barangay" data-account-barangay>
+      <select class="form-select" id="new-account-barangay" name="barangay" data-account-barangay>
         <option value="">Choose barangay...</option>
         @foreach($barangays->where('is_active', true) as $barangay)
           <option value="{{ $barangay->name }}" @selected(old('barangay') === $barangay->name)>{{ $barangay->name }}</option>
         @endforeach
       </select>
       @error('barangay')<div class="error">{{ $message }}</div>@enderror
+    </div>
+    <div class="field" id="new-account-office-field" @if(! in_array($addAccountRole, ['staff', 'sb_member'], true)) hidden @endif>
+      <label for="new-account-office">Office / Committee</label>
+      <input class="form-control" id="new-account-office" name="office_or_committee" list="new-account-office-options" value="{{ $addAccountOffice }}" maxlength="100" placeholder="Choose a preset or enter a custom office">
+      <datalist id="new-account-office-options">
+        @if($addAccountRole === 'staff')
+          <option value="MENRO (Environment &amp; Sanitation)"></option>
+        @elseif($addAccountRole === 'sb_member')
+          <option value="SB Committee on Environment"></option>
+        @endif
+      </datalist>
+      @error('office_or_committee')<div class="error">{{ $message }}</div>@enderror
     </div>
     <div class="actions">
       <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
@@ -391,7 +458,7 @@
     <h2>Bulk account and resident import</h2>
     <div class="import-mode-switch" role="tablist" aria-label="Import mode">
       <button type="button" class="btn import-mode-button is-active" role="tab" aria-selected="true" data-import-mode="rbi">Barangay Resident Masterlist (RBI)</button>
-      <button type="button" class="btn import-mode-button" role="tab" aria-selected="false" data-import-mode="personnel">Staff / SB Member Accounts</button>
+      <button type="button" class="btn import-mode-button" role="tab" aria-selected="false" data-import-mode="personnel">SB Member Accounts</button>
     </div>
 
     <section data-import-panel="rbi" class="stack">
@@ -422,8 +489,8 @@
 
     <section data-import-panel="personnel" class="stack" hidden>
       <form method="POST" action="{{ route('admin.members.import') }}" enctype="multipart/form-data" class="stack">@csrf
-        <p class="muted small">Creates Staff or SB Member accounts only. Temporary passwords are random and credentials are emailed securely.</p>
-        <p><a class="btn outline" href="{{ route('admin.members.import-template') }}">Download Staff/SB CSV Template</a></p>
+        <p class="muted small">Creates SB Member accounts directly from the uploaded list. Temporary passwords are randomly generated and credentials are emailed securely.</p>
+        <p><a class="btn outline" href="{{ route('admin.members.import-template') }}">Download SB CSV Template</a></p>
         <div class="field">
           <label for="personnel-import-file">CSV or Excel file *</label>
           <input id="personnel-import-file" type="file" name="personnel_import_file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
@@ -432,16 +499,16 @@
         <table class="table import-format-table">
           <thead><tr><th>Column</th><th>Requirement</th><th>Format / Example</th></tr></thead>
           <tbody>
-            <tr><td><code>employee_id</code></td><td>Required / Unique</td><td><code>VIC-2026-0014</code> or an alphanumeric LGU ID</td></tr>
+            <tr><td><code>employee_id</code></td><td>Required / Unique</td><td><code>EMP-2026-001</code>; stored as the employee ID and account ID</td></tr>
             <tr><td><code>first_name</code></td><td>Required</td><td>2–60 letters/spaces/hyphens; <code>Juan</code></td></tr>
             <tr><td><code>middle_name</code></td><td>Optional</td><td>Full middle name or blank; <code>Santos</code></td></tr>
             <tr><td><code>last_name</code></td><td>Required</td><td>2–60 letters/spaces/hyphens/suffixes; <code>Dela Cruz Jr.</code></td></tr>
             <tr><td><code>email</code></td><td>Required / Unique</td><td>Lowercase official email; <code>j.delacruz@victoria-ormindoro.gov.ph</code></td></tr>
             <tr>
               <td><code>office_or_committee</code></td>
-              <td>Required</td>
+              <td>Optional</td>
               <td>
-                One exact Municipal Office or Sangguniang Bayan Standing Committee name:
+                Leave blank if not assigned; otherwise enter a Municipal Office or Sangguniang Bayan Standing Committee name (case-insensitive):
                 <details class="import-office-list">
                   <summary>View accepted office / committee names</summary>
                   <ul>
@@ -456,7 +523,7 @@
         </table>
         <div class="actions">
           <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
-          <button type="submit" class="btn primary">Provision staff / SB accounts</button>
+          <button type="submit" class="btn primary">Provision SB Member accounts</button>
         </div>
       </form>
     </section>
@@ -486,12 +553,56 @@ document.querySelectorAll('[data-import-mode-option]').forEach(button=>{
 });
 const accountBarangaySelect=document.querySelector('[data-account-barangay]');
 const accountBarangayLabel=document.querySelector('[data-account-barangay-label]');
-const syncAccountBarangayRequirement=()=>{
-  if(!accountBarangaySelect||!accountBarangayLabel)return;
-  accountBarangaySelect.required=true;
-  accountBarangayLabel.textContent='*';
+const accountRoleSelect=document.getElementById('new-account-role');
+const accountOfficeField=document.getElementById('new-account-office-field');
+const accountOfficeInput=document.getElementById('new-account-office');
+const officePresets={
+  staff:['MENRO (Environment & Sanitation)'],
+  sb_member:['SB Committee on Environment']
 };
-syncAccountBarangayRequirement();
+const syncOfficeField=(roleSelect,officeField,officeInput,datalist,roleChanged=false)=>{
+  const role=roleSelect.value;
+  const presets=officePresets[role];
+  officeField.hidden=!presets;
+  if(!presets){
+    officeInput.value='';
+    datalist.replaceChildren();
+    return;
+  }
+  datalist.replaceChildren(...presets.map(value=>{
+    const option=document.createElement('option');
+    option.value=value;
+    return option;
+  }));
+  const office=officeInput.value.trim().replace(/\s+/g,' ').toLocaleLowerCase();
+  const incompatible=(role==='staff'&&office==='sb committee on environment')
+    ||(role==='sb_member'&&['menro','menro (environment & sanitation)'].includes(office));
+  if(roleChanged||!office||incompatible)officeInput.value=presets[0];
+};
+const syncAccountRoleFields=(roleChanged=false)=>{
+  if(!accountBarangaySelect||!accountBarangayLabel||!accountRoleSelect)return;
+  const isCitizen=accountRoleSelect.value==='citizen';
+  accountBarangaySelect.required=isCitizen;
+  accountBarangayLabel.textContent=isCitizen?'*':'';
+  syncOfficeField(
+    accountRoleSelect,
+    accountOfficeField,
+    accountOfficeInput,
+    document.getElementById('new-account-office-options'),
+    roleChanged,
+  );
+};
+accountRoleSelect?.addEventListener('change',()=>syncAccountRoleFields(true));
+syncAccountRoleFields();
+document.querySelectorAll('[data-member-role-select]').forEach(roleSelect=>{
+  const memberId=roleSelect.dataset.memberRoleSelect;
+  const officeField=document.getElementById(`office-field-${memberId}`);
+  const officeInput=document.getElementById(`office-${memberId}`);
+  const datalist=document.getElementById(`office-options-${memberId}`);
+  if(!officeField||!officeInput||!datalist)return;
+  roleSelect.addEventListener('change',()=>syncOfficeField(roleSelect,officeField,officeInput,datalist,true));
+  syncOfficeField(roleSelect,officeField,officeInput,datalist);
+});
 @if($errors->has('personnel_import_file') || $errors->has('account_import'))
 document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('importAccounts')?.showModal();
@@ -504,7 +615,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.querySelector('[data-import-mode="rbi"]')?.click();
 });
 @endif
-@if($errors->hasAny(['role','id_number','full_name','email','birthdate','barangay']))
+@if($errors->hasAny(['role','id_number','full_name','email','birthdate','barangay','office_or_committee']))
 document.addEventListener('DOMContentLoaded',()=>document.getElementById('addAccount')?.showModal());
 @endif
 @foreach($members as $member)
