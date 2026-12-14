@@ -42,6 +42,7 @@
                     ['label' => 'Audit trail & history', 'route' => 'admin.audit.index', 'pattern' => 'admin.audit.*', 'icon' => 'audit', 'section' => 'Management'],
                     ['label' => 'Accounts', 'route' => 'admin.members.index', 'pattern' => 'admin.members.*', 'icon' => 'users', 'section' => 'Management'],
                     ['label' => 'Barangay', 'route' => 'admin.barangays.index', 'pattern' => 'admin.barangays.*', 'icon' => 'barangay', 'section' => 'Management'],
+                    ['label' => 'Concern categories', 'route' => 'admin.environment.index', 'pattern' => 'admin.environment.*', 'icon' => 'concerns', 'section' => 'Management'],
                     ['label' => 'Ordinances', 'route' => 'concerns.ordinances', 'pattern' => 'concerns.ordinances', 'icon' => 'ordinances', 'section' => 'Management'],
                     ['label' => 'Violations Archive', 'route' => 'admin.violations.index', 'pattern' => 'admin.violations.*', 'icon' => 'archive', 'section' => 'Management'],
                 ];
