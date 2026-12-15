@@ -13,7 +13,7 @@ Built with Laravel 13 and MySQL. The pages are plain server-made pages, so there
 
 ## 1. How to run it
 
-You need PHP 8.3+, Composer, and MySQL (Laragon has all three). Composer resolves dependencies against PHP 8.3 so a newer local PHP version does not lock packages that Railway's PHP runtime cannot install.
+You need PHP 8.4.1+, Composer, and MySQL (Laragon has all three). Railway selects PHP from the Composer requirement; the locked Symfony 8 packages require PHP 8.4.1 or newer.
 
 1. Open a terminal inside this folder and install the packages:
    ```
@@ -26,7 +26,7 @@ You need PHP 8.3+, Composer, and MySQL (Laragon has all three). Composer resolve
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set your Gmail SMTP values and `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set the webhook values and `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -102,29 +102,11 @@ GMAIL_WEBHOOK_SECRET=the-same-long-random-secret
 GMAIL_WEBHOOK_TIMEOUT=20
 ```
 
-Railway redeploys when variables change. Keep the webhook secret private. The service's Nixpacks build clears Laravel's config cache; for local development, run `php artisan config:clear` after changing `.env`.
+Railway redeploys when variables change. Keep the webhook secret private. The Nixpacks build clears Laravel's config cache; for local development, run `php artisan config:clear` after changing `.env`.
 
-To test the configured webhook from the app environment, run `php artisan mail:test someone@example.com`. A successful command means the webhook confirmed delivery; check the recipient inbox and Spam folder. Other account emails that do not use OTPs still use the Laravel SMTP settings below.
+To test the configured webhook from the app environment, run `php artisan mail:test someone@example.com`. A successful command means the webhook confirmed delivery; check the recipient inbox and Spam folder.
 
-```env
-MAIL_MAILER=smtp
-MAIL_SCHEME=null
-MAIL_HOST=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=your-gmail@gmail.com
-MAIL_PASSWORD="abcd efgh ijkl mnop"
-MAIL_FROM_ADDRESS=your-gmail@gmail.com
-MAIL_FROM_NAME="Victoria Admin"
-```
-
-While `APP_DEBUG=true`, login and registration pages show webhook setup hints. Full technical errors are written to `storage/logs/laravel.log`.
-
-| What you see | What it means | Fix |
-|---|---|---|
-| "Google Apps Script email webhook is not configured" | The URL or shared secret is missing or invalid | Set a valid HTTPS Apps Script URL ending in `/exec` and the matching secret in Railway Variables |
-| Webhook connection or timeout error | The app could not reach the endpoint | Check the URL, timeout, and that the web app allows access to anyone |
-| Webhook failed or did not confirm success | The endpoint rejected the request or Gmail did not send | Confirm the shared secret matches; inspect Apps Script executions and Gmail sending limits |
-| The page says "sent" but no email arrives | The code went to another address, for example the seeded admin's `ADMIN_EMAIL` | Check the address shown on the verify page, and the Spam folder |
+Citizen ID recovery emails (not OTPs) use Laravel SMTP. Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM_ADDRESS` in `.env` if that feature needs to send email; use a Google App Password. These settings are separate from OTP delivery through the webhook.
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 
