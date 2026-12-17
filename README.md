@@ -13,7 +13,7 @@ Built with Laravel 13 and MySQL. The pages are plain server-made pages, so there
 
 ## 1. How to run it
 
-You need PHP 8.4.1+, Composer, and MySQL (Laragon has all three). Railway selects PHP from the Composer requirement; the locked Symfony 8 packages require PHP 8.4.1 or newer.
+You need PHP 8.3+, Composer, and MySQL (Laragon has all three).
 
 1. Open a terminal inside this folder and install the packages:
    ```
@@ -26,7 +26,7 @@ You need PHP 8.4.1+, Composer, and MySQL (Laragon has all three). Railway select
    ```
    (On Mac/Linux, use `cp` instead of `copy`.)
 3. Create an empty MySQL database named `victoria_db`.
-   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set the webhook values and `ADMIN_EMAIL` as explained in section 2 before continuing.
+   Then open `.env` and check the `DB_USERNAME` and `DB_PASSWORD` lines match your MySQL. Set the webhook variables and `ADMIN_EMAIL` as explained in section 2 before continuing.
 4. Create the tables and the first admin account:
    ```
    php artisan migrate:fresh --seed
@@ -50,51 +50,7 @@ Citizens sign in with their registered email. SB members and administrators can 
 
 Before running `php artisan migrate:fresh --seed`, set `ADMIN_EMAIL` in `.env` to an inbox you can access. The seeded administrator uses that email address; normal sign-in is by password, while the inbox is needed for recovery and system email. The starter password is `admin`; change it after the first sign in. If the database was already seeded, update the administrator's email through Admin > Accounts or set `ADMIN_EMAIL` and run `php artisan db:seed`; this updates the email without resetting an existing administrator password.
 
-Email OTPs and temporary account passwords are sent through a Google Apps Script webhook. Deploy the script as a web app that executes as the Gmail owner and allows access to anyone.
-
-1. Sign in to the Google account that should send system emails and create a project at https://script.google.com.
-2. Add this handler to the script:
-
-   ```javascript
-   function doPost(e) {
-     try {
-       const payload = JSON.parse(e.postData.contents || '{}');
-       const expectedSecret = PropertiesService.getScriptProperties().getProperty('WEBHOOK_SECRET');
-
-       if (!expectedSecret || payload.secret !== expectedSecret) {
-         return jsonResponse({ success: false, error: 'Unauthorized' });
-       }
-
-       if (!payload.to || !payload.subject || !payload.html) {
-         return jsonResponse({ success: false, error: 'Missing email fields' });
-       }
-
-       GmailApp.sendEmail(
-         payload.to,
-         payload.subject,
-         'Please view this message in an HTML-capable email client.',
-         { htmlBody: payload.html, name: payload.fromName || 'Victoria' }
-       );
-
-       return jsonResponse({ success: true });
-     } catch (error) {
-       console.error(error);
-       return jsonResponse({ success: false, error: 'Email send failed' });
-     }
-   }
-
-   function jsonResponse(value) {
-     return ContentService.createTextOutput(JSON.stringify(value))
-       .setMimeType(ContentService.MimeType.JSON);
-   }
-   ```
-
-3. In **Project Settings > Script Properties**, add `WEBHOOK_SECRET` with a long random value. Use the same value in Railway. Do not put the secret in the script source or commit it.
-4. Choose **Deploy > New deployment > Web app**. Set **Execute as** to your account and **Who has access** to **Anyone**, authorize Gmail access, and copy the web app URL ending in `/exec`. If you change the script later, deploy a new version.
-
-The script accepts a JSON `POST` containing `secret`, `to`, `subject`, `html`, and `fromName`. It must return JSON with `"success": true` only after `GmailApp.sendEmail` succeeds.
-
-In Railway, add these under the service's **Variables**:
+OTP and temporary-password email are sent through a deployed Google Apps Script webhook. In the Google project, add a `doPost(e)` handler that validates `payload.secret`, sends `payload.html` with `GmailApp.sendEmail`, and returns `{"success":true}` after delivery succeeds. Deploy it as a web app accessible to anyone, execute it as the Gmail owner, and copy the URL ending in `/exec`.
 
 ```env
 GMAIL_WEBHOOK_URL=https://script.google.com/macros/s/your-deployment-id/exec
@@ -102,11 +58,20 @@ GMAIL_WEBHOOK_SECRET=the-same-long-random-secret
 GMAIL_WEBHOOK_TIMEOUT=20
 ```
 
-Railway redeploys when variables change. Keep the webhook secret private. The Nixpacks build clears Laravel's config cache; for local development, run `php artisan config:clear` after changing `.env`.
+Store the matching secret in the Apps Script Script Properties as `WEBHOOK_SECRET`. Keep both secrets private. After changing `.env` locally, run `php artisan config:clear`.
 
-To test the configured webhook from the app environment, run `php artisan mail:test someone@example.com`. A successful command means the webhook confirmed delivery; check the recipient inbox and Spam folder.
+### If the code does not arrive
 
-Citizen ID recovery emails (not OTPs) use Laravel SMTP. Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM_ADDRESS` in `.env` if that feature needs to send email; use a Google App Password. These settings are separate from OTP delivery through the webhook.
+Run this in the app environment. It validates and tests the configured webhook:
+
+```
+php artisan mail:test
+php artisan mail:test someone@example.com
+```
+
+While `APP_DEBUG=true`, pages can show webhook setup hints. Full technical errors are written to `storage/logs/laravel.log`.
+
+Citizen ID recovery emails use Laravel SMTP separately; configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM_ADDRESS` if that feature is used.
 
 The `email_otps` table stores only a hash of each code. Run the new migration with `php artisan migrate` after updating an existing database.
 

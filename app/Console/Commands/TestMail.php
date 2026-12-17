@@ -29,19 +29,12 @@ class TestMail extends Command
             ['Test recipient', $to ?: '(not set)'],
         ]);
 
-        if (app()->configurationIsCached()) {
-            $this->warn('The configuration is cached, so changes in .env are ignored. Run: php artisan config:clear');
-        }
-        if (! GoogleScriptEmailSender::isValidWebhookUrl($url)) {
-            $this->warn('Set GMAIL_WEBHOOK_URL to the deployed Google Apps Script HTTPS URL ending in /exec.');
-        }
-        if ($secret === '') {
-            $this->warn('Set GMAIL_WEBHOOK_SECRET to the shared secret configured by the Apps Script.');
-        }
+        if (app()->configurationIsCached()) $this->warn('The configuration is cached, so changes in .env are ignored. Run: php artisan config:clear');
+        if (! GoogleScriptEmailSender::isValidWebhookUrl($url)) $this->warn('Set GMAIL_WEBHOOK_URL to the deployed Google Apps Script HTTPS URL ending in /exec.');
+        if ($secret === '') $this->warn('Set GMAIL_WEBHOOK_SECRET to the shared secret configured by the Apps Script.');
 
         if (! $to) {
             $this->error('No address to send to. Run: php artisan mail:test someone@example.com');
-
             return self::FAILURE;
         }
 
